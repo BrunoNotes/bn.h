@@ -7,20 +7,10 @@ References:
 - nob.h (https://github.com/tsoding/nob.h)
 - odin (https://odin-lang.org)
 - gb.h (https://github.com/gingerBill/gb)
+- MagicalBat (https://www.youtube.com/@Magicalbat)
 
 #define BN_IMPLEMENTATION
 #include "bn.h"
-
-// This library uses a global context called bn_context that must be initialized
-bn_initContext(BN_DEFAULT_CONTEXT_PARAMS);
-
-// the bn_context contains a temp_allocator, that is basically a arena allocator
-// that must be freed by the user, at the end of a main loop for example
-bn_allocatorFreeAll(&bn_context->temp_allocator);
-
-// (optional) destroy context
-bn_destroyContext();
-
 */
 
 #define BN_ASSERT_ENABLED // comment to disable asserts
@@ -37,6 +27,8 @@ bn_destroyContext();
     #define BN_PLATFORM_OSX
 #elif defined(__linux__)
     #define BN_PLATFORM_LINUX
+#else
+    #error "BN: Platform not suported"
 #endif
 
 #if defined(DEBUG)
@@ -90,6 +82,25 @@ extern "C" {
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <math.h>
+
+#include <stdlib.h>
+#include <string.h>
+
+// clang-format off
+#if defined(BN_PLATFORM_WINDOWS)
+    #include <windows.h>
+    #include <io.h>
+
+    #define BN_IS_TERMINAL _isatty(_fileno(stdin))
+#else
+    #include <sys/mman.h>
+    #include <sys/stat.h>
+    #include <unistd.h>
+
+    #define BN_IS_TERMINAL isatty(STDOUT_FILENO)
+#endif
+// clang-format on
 
 typedef int8_t i8;
 typedef int16_t i16;
@@ -107,12 +118,53 @@ typedef double f64;
 typedef size_t usize;
 typedef ptrdiff_t isize;
 
+#define u8_MIN 0u
+#define u8_MAX 0xffu
+#define i8_MIN (-0x7f - 1)
+#define i8_MAX 0x7f
+
+#define u16_MIN 0u
+#define u16_MAX 0xffffu
+#define i16_MIN (-0x7fff - 1)
+#define i16_MAX 0x7fff
+
+#define u32_MIN 0u
+#define u32_MAX 0xffffffffu
+#define i32_MIN (-0x7fffffff - 1)
+#define i32_MAX 0x7fffffff
+
+#define u64_MIN 0ull
+#define u64_MAX 0xffffffffffffffffull
+#define i64_MIN (-0x7fffffffffffffffll - 1)
+#define i64_MAX 0x7fffffffffffffffll
+
+#define f32_MIN 1.17549435e-38f
+#define f32_MAX 3.40282347e+38f
+
+#define f64_MIN 2.2250738585072014e-308
+#define f64_MAX 1.7976931348623157e+308
+
+#ifndef NULL
+#if defined(__cplusplus)
+#if __cplusplus >= 201103L
+#define NULL nullptr
+#else
+#define NULL 0
+#endif
+#else
+#define NULL ((void*)0)
+#endif
+#endif
+
 #define bn_vec2Prototype(T)                                                    \
     typedef union U_Vec2##T {                                                  \
         T elements[2];                                                         \
         struct {                                                               \
             union {                                                            \
-                T x, y;                                                        \
+                T x;                                                           \
+            };                                                                 \
+            union {                                                            \
+                T y;                                                           \
             };                                                                 \
         };                                                                     \
     } Vec2##T;
@@ -125,15 +177,32 @@ bn_vec2Prototype(f64);
         T elements[3];                                                         \
         struct {                                                               \
             union {                                                            \
-                T x, y, z;                                                     \
+                T x, r;                                                        \
             };                                                                 \
             union {                                                            \
-                T r, g, b;                                                     \
+                T y, g;                                                        \
+            };                                                                 \
+            union {                                                            \
+                T z, b;                                                        \
             };                                                                 \
         };                                                                     \
     } Vec3##T;
 
 bn_vec3Prototype(f32);
+
+Vec3f32 vec3f32Add(Vec3f32 u, Vec3f32 v);
+Vec3f32 vec3f32AddScalar(Vec3f32 u, f32 s);
+Vec3f32 vec3f32Sub(Vec3f32 u, Vec3f32 v);
+Vec3f32 vec3f32Mult(Vec3f32 u, Vec3f32 v);
+Vec3f32 vec3f32MultScalar(Vec3f32 u, f32 s);
+Vec3f32 vec3f32DivScalar(Vec3f32 u, f32 s);
+f32 vec3f32LengthSquared(Vec3f32 v);
+f32 vec3f32Length(Vec3f32 v);
+Vec3f32 vec3f32UnitVector(Vec3f32 v);
+f32 vec3f32Dot(Vec3f32 u, Vec3f32 v);
+Vec3f32 vec3f32Cross(Vec3f32 u, Vec3f32 v);
+Vec3f32 vec3f32Negative(Vec3f32 v);
+
 bn_vec3Prototype(f64);
 
 #define bn_vec4Prototype(T)                                                    \
@@ -141,10 +210,16 @@ bn_vec3Prototype(f64);
         T elements[4];                                                         \
         struct {                                                               \
             union {                                                            \
-                T x, y, z, w;                                                  \
+                T x, r;                                                        \
             };                                                                 \
             union {                                                            \
-                T r, g, b, a;                                                  \
+                T y, g;                                                        \
+            };                                                                 \
+            union {                                                            \
+                T z, b;                                                        \
+            };                                                                 \
+            union {                                                            \
+                T w, a;                                                        \
             };                                                                 \
         };                                                                     \
     } Vec4##T;
@@ -177,11 +252,9 @@ typedef struct {
 #define Gib(n) ((u64)(n) * GigaByte)
 
 // clang-format off
-#if defined(BN_ALLOCATOR_BACKEND_MALLOC)
-    // for alignment
-    #ifndef BN_ALLOCATOR_MIN_SIZE
-        #define BN_ALLOCATOR_MIN_SIZE Kib(4)
-    #endif
+// for alignment
+#ifndef BN_ALLOCATOR_MIN_SIZE
+    #define BN_ALLOCATOR_MIN_SIZE Kib(4)
 #endif
 // clang-format on
 
@@ -192,7 +265,9 @@ typedef struct {
 
 #define bn_alignPow2(x, b) (((x) + (b) - 1) & (~((b) - 1)))
 
-#define bn_defer(begin, end) for(i8 _bn_defer_latch = (begin, 0); _bn_defer_latch < 1; _bn_defer_latch = 1, end)
+#define bn_defer(begin, end)                                                   \
+    for (i8 _bn_defer_latch = (begin, 0); _bn_defer_latch < 1;                 \
+         _bn_defer_latch = 1, end)
 
 typedef enum {
     BN_LogLevel_Debug = 0,
@@ -226,6 +301,9 @@ void bn_log(BN_LogLevel level, const char* fmt, ...);
 #define bn_logDebugf(...) bn_log(BN_LogLevel_Debug, __VA_ARGS__)
 #define bn_logFatal(message) bn_log(BN_LogLevel_Fatal, message)
 #define bn_logFatalf(...) bn_log(BN_LogLevel_Fatal, __VA_ARGS__)
+
+static BN_LogLevel bn_default_log_level = BN_LogLevel_Info;
+static BN_LogHandler* bn_logHandler = NULL;
 
 // clang-format off
 #if defined(BN_ASSERT_ENABLED)
@@ -296,7 +374,7 @@ typedef struct {
 BN_Arena* bn_initArena(u64 reserve_size, u64 commit_size, BN_ArenaType type);
 void bn_destroyArena(BN_Arena* arena);
 
-void* bn_arenaPush(BN_Arena* arena, u64 size, bool non_zero);
+void* bn_arenaPush(BN_Arena** arena, u64 size, bool non_zero);
 BN_Arena* bn_arenaRealloc(BN_Arena* arena, u64 new_pos);
 void bn_arenaPop(BN_Arena* arena, u64 size);
 void bn_arenaPopTo(BN_Arena* arena, u64 pos);
@@ -355,33 +433,33 @@ void bn_allocatorFreeAll(BN_Allocator* alloc);
 #define bnAllocPushArrayNZ(alloc, T, len)                                      \
     (T*)bn_allocatorPush((BN_AllocatorParams){sizeof(T) * (len), true}, (alloc))
 
-#define bn_dArrayPrototype(T)                                                  \
+#define bn_arrayPrototype(T)                                                   \
     typedef struct {                                                           \
         T* items;                                                              \
         u32 length;                                                            \
         u32 capacity;                                                          \
     } BN_array##T
 
-bn_dArrayPrototype(i8);
-bn_dArrayPrototype(i16);
-bn_dArrayPrototype(i32);
-bn_dArrayPrototype(i64);
-bn_dArrayPrototype(u8);
-bn_dArrayPrototype(u16);
-bn_dArrayPrototype(u32);
-bn_dArrayPrototype(u64);
-bn_dArrayPrototype(b8);
-bn_dArrayPrototype(b32);
-bn_dArrayPrototype(b64);
-bn_dArrayPrototype(f32);
-bn_dArrayPrototype(f64);
-bn_dArrayPrototype(String);
-bn_dArrayPrototype(Vec2f32);
-bn_dArrayPrototype(Vec2f64);
-bn_dArrayPrototype(Vec3f32);
-bn_dArrayPrototype(Vec3f64);
-bn_dArrayPrototype(Vec4f32);
-bn_dArrayPrototype(Vec4f64);
+bn_arrayPrototype(i8);
+bn_arrayPrototype(i16);
+bn_arrayPrototype(i32);
+bn_arrayPrototype(i64);
+bn_arrayPrototype(u8);
+bn_arrayPrototype(u16);
+bn_arrayPrototype(u32);
+bn_arrayPrototype(u64);
+bn_arrayPrototype(b8);
+bn_arrayPrototype(b32);
+bn_arrayPrototype(b64);
+bn_arrayPrototype(f32);
+bn_arrayPrototype(f64);
+bn_arrayPrototype(String);
+bn_arrayPrototype(Vec2f32);
+bn_arrayPrototype(Vec2f64);
+bn_arrayPrototype(Vec3f32);
+bn_arrayPrototype(Vec3f64);
+bn_arrayPrototype(Vec4f32);
+bn_arrayPrototype(Vec4f64);
 
 #ifndef BN_DYNAMIC_ARRAY_INITIAL_CAPACITY
 #define BN_DYNAMIC_ARRAY_INITIAL_CAPACITY 256
@@ -430,7 +508,7 @@ bn_dArrayPrototype(Vec4f64);
 
 #define bn_daAppendMany(da, new_items, new_items_count, allocator)             \
     do {                                                                       \
-        bn_daReserve((da), (da)->length + (new_items_count), (allocator));        \
+        bn_daReserve((da), (da)->length + (new_items_count), (allocator));     \
         memcpy(                                                                \
             (da)->items + (da)->length, (new_items),                           \
             (new_items_count) * sizeof(*(da)->items)                           \
@@ -496,49 +574,11 @@ typedef struct {
     BN_LogOpts log_opts;
 } BN_ContextInitParams;
 
-#define BN_DEFAULT_CONTEXT_PARAMS                                              \
-    (BN_ContextInitParams) {                                                   \
-        .allocator_params =                                                    \
-            (BN_AllocatorInitParams){                                          \
-                .reserve_size = Byte * 8,                                      \
-                .commit_size = Byte * 8,                                       \
-                .type = BN_AllocatorType_ArenaGrowing,                         \
-            },                                                                 \
-        .log_opts = (BN_LogOpts) {                                             \
-            .level = BN_DEBUG ? BN_LogLevel_Debug : BN_LogLevel_Info,          \
-            .terminal_colors = BN_IS_TERMINAL, .enable = true,                 \
-        }                                                                      \
-    }
-
-// only used to initialize the context on the heap
-static thread_local BN_Context* bn_context = {0};
-
-void bn_initContext(BN_ContextInitParams params);
-void bn_destroyContext();
-
 // ----------------------------------------------------------------------------
 // init BN_IMPLEMENTATION
 // ----------------------------------------------------------------------------
 
 #if defined(BN_IMPLEMENTATION)
-
-#include <stdlib.h>
-#include <string.h>
-
-// clang-format off
-#if defined(BN_PLATFORM_WINDOWS)
-    #include <windows.h>
-    #include <io.h>
-
-    #define BN_IS_TERMINAL _isatty(_fileno(stdin))
-#else
-    #include <sys/mman.h>
-    #include <sys/stat.h>
-    #include <unistd.h>
-
-    #define BN_IS_TERMINAL isatty(STDOUT_FILENO)
-#endif
-// clang-format on
 
 #define BN_ANSI_ESC "\e"
 // #define BN_ANSI_ESC "\x1b"
@@ -553,7 +593,7 @@ void bn_destroyContext();
 #define BN_ANSI_PURPLE BN_ANSI_CSI "35" BN_ANSI_SGR
 
 void bn_defaultLogHandler(BN_LogOpts opts, const char* fmt, va_list args) {
-    if (opts.level < bn_context->log_opts.level)
+    if (opts.level < bn_default_log_level)
         return;
 
     if (!opts.enable)
@@ -608,22 +648,28 @@ void bn_defaultLogHandler(BN_LogOpts opts, const char* fmt, va_list args) {
 }
 
 void bn_log(BN_LogLevel level, const char* fmt, ...) {
-    if (bn_context == NULL)
-        return;
-    if (bn_context->log_handler == NULL)
-        return;
-
     va_list args;
     va_start(args, fmt);
 
-    bn_context->log_handler(
-        (BN_LogOpts){
-            .level = level,
-            .terminal_colors = bn_context->log_opts.terminal_colors,
-            .enable = bn_context->log_opts.enable,
-        },
-        fmt, args
-    );
+    if (bn_logHandler != NULL) {
+        bn_logHandler(
+            (BN_LogOpts){
+                .level = level,
+                .terminal_colors = BN_IS_TERMINAL,
+                .enable = true,
+            },
+            fmt, args
+        );
+    } else {
+        bn_defaultLogHandler(
+            (BN_LogOpts){
+                .level = level,
+                .terminal_colors = BN_IS_TERMINAL,
+                .enable = true,
+            },
+            fmt, args
+        );
+    }
 
     va_end(args);
 }
@@ -768,36 +814,37 @@ void bn_destroyArena(BN_Arena* arena) {
 #endif
 }
 
-void* bn_arenaPush(BN_Arena* arena, u64 size, bool non_zero) {
-    u64 pos_aligned = bn_alignPow2(arena->pos, BN_ARENA_ALIGN);
+void* bn_arenaPush(BN_Arena** arena, u64 size, bool non_zero) {
+    u64 pos_aligned = bn_alignPow2((*arena)->pos, BN_ARENA_ALIGN);
     u64 new_pos = pos_aligned + size;
 
     // Grow arena if needed
-    if (new_pos > arena->reserve_size && arena->type == BN_ArenaType_Growing) {
-        arena = bn_arenaRealloc(arena, new_pos);
+    if (new_pos > (*arena)->reserve_size
+        && (*arena)->type == BN_ArenaType_Growing) {
+        *arena = bn_arenaRealloc(*arena, new_pos);
     }
 
-    if (new_pos > arena->commit_pos) {
+    if (new_pos > (*arena)->commit_pos) {
         u64 new_commit_pos = new_pos;
-        new_commit_pos += arena->commit_size - 1;
-        new_commit_pos -= new_commit_pos % arena->commit_size;
-        new_commit_pos = bn_min(new_commit_pos, arena->reserve_size);
+        new_commit_pos += (*arena)->commit_size - 1;
+        new_commit_pos -= new_commit_pos % (*arena)->commit_size;
+        new_commit_pos = bn_min(new_commit_pos, (*arena)->reserve_size);
 
 #if defined(BN_ALLOCATOR_BACKEND_VIRTUAL_MEMORY)
-        u8* mem = (u8*)arena + arena->commit_pos;
-        u64 commit_size = new_commit_pos - arena->commit_pos;
+        u8* mem = (u8*)*arena + (*arena)->commit_pos;
+        u64 commit_size = new_commit_pos - (*arena)->commit_pos;
 
         if (!bn_platformMemCommit(mem, commit_size)) {
             return NULL;
         }
 #endif
 
-        arena->commit_pos = new_commit_pos;
+        (*arena)->commit_pos = new_commit_pos;
     }
 
-    arena->pos = new_pos;
+    (*arena)->pos = new_pos;
 
-    u8* out = (u8*)arena + pos_aligned;
+    u8* out = (u8*)*arena + pos_aligned;
 
     if (!non_zero) {
         memset(out, 0, size);
@@ -834,10 +881,7 @@ BN_Arena* bn_arenaRealloc(BN_Arena* arena, u64 new_pos) {
     }
     // Copy existing data and commit the current committed size
     memcpy(new_arena, arena, arena->commit_pos);
-    // if (!bn_platformMemCommit(new_arena, arena->commit_pos)) {
-    //     bn_platformMemRelease(new_arena, new_reserve_size);
-    //     return NULL;
-    // }
+
     new_arena->reserve_size = new_reserve_size;
     new_arena->commit_size = commit_size;
     new_arena->pos = pos;
@@ -846,13 +890,7 @@ BN_Arena* bn_arenaRealloc(BN_Arena* arena, u64 new_pos) {
     bn_platformMemRelease(arena, arena->reserve_size);
 #elif defined(BN_ALLOCATOR_BACKEND_MALLOC)
     new_reserve_size = bn_alignPow2(new_reserve_size, BN_ALLOCATOR_MIN_SIZE);
-    // BN_Arena* new_arena =
-    //     (BN_Arena*)malloc(new_reserve_size);
-    // bn_assert(new_arena != NULL);
-    //
-    // memcpy(new_arena, arena, arena->commit_pos);
-    //
-    // free(arena);
+
     BN_Arena* new_arena = (BN_Arena*)realloc(arena, new_reserve_size);
 
     new_arena->reserve_size = new_reserve_size;
@@ -921,11 +959,6 @@ BN_Allocator bn_initAllocator(BN_AllocatorInitParams params) {
 
     switch (params.type) {
     case BN_AllocatorType_ArenaStatic:
-        bn_logDebugf(
-            "BN: initializing static arena allocator, reserve size: %d",
-            params.reserve_size
-        );
-
         alloc.data = bn_initArena(
             params.reserve_size, params.commit_size, BN_ArentaType_Static
         );
@@ -933,16 +966,11 @@ BN_Allocator bn_initAllocator(BN_AllocatorInitParams params) {
         break;
     case BN_AllocatorType_ArenaGrowing:
         if (params.reserve_size <= 0) {
-            params.reserve_size = Byte * 8;
+            params.reserve_size = BN_ALLOCATOR_MIN_SIZE;
         }
         if (params.commit_size <= 0) {
-            params.commit_size = Byte * 8;
+            params.commit_size = BN_ALLOCATOR_MIN_SIZE;
         }
-
-        bn_logDebugf(
-            "BN: initializing growing arena allocator, reserve size: %d",
-            params.reserve_size
-        );
 
         alloc.data = bn_initArena(
             params.reserve_size, params.commit_size, BN_ArenaType_Growing
@@ -950,22 +978,23 @@ BN_Allocator bn_initAllocator(BN_AllocatorInitParams params) {
         alloc.type = params.type;
         break;
     case BN_AllocatorType_HeapAllocator:
-        bn_logDebugf("BN: initializing heap allocator");
         alloc.data = NULL;
         alloc.size = 0;
         alloc.type = params.type;
         break;
     case BN_AllocatorType_TempAllocator:
-        bn_logDebugf(
-            "BN: initializing temp allocator, reserve size: %d",
-            params.reserve_size
-        );
+        if (params.reserve_size <= 0) {
+            params.reserve_size = BN_ALLOCATOR_MIN_SIZE;
+        }
+        if (params.commit_size <= 0) {
+            params.commit_size = BN_ALLOCATOR_MIN_SIZE;
+        }
 
         alloc.data = bn_initArena(
             params.reserve_size, params.commit_size, BN_ArenaType_Growing
         );
         alloc.type = params.type;
-        alloc._temp = bn_beginTempArena((BN_Arena*)alloc.data);
+        alloc._temp = bn_beginTempArena(alloc.data);
         break;
     default:
         bn_logPanic("Allocator not implemented");
@@ -1003,24 +1032,12 @@ void* bn_allocatorPush(BN_AllocatorParams params, BN_Allocator* alloc) {
     switch (alloc->type) {
     case BN_AllocatorType_ArenaStatic:
     case BN_AllocatorType_ArenaGrowing: {
-        // checks reallocation outside the arena push to update the pointer
-        BN_Arena* arena = alloc->data;
-        u64 pos_aligned = bn_alignPow2(arena->pos, BN_ARENA_ALIGN);
-        u64 new_pos = pos_aligned + params.size;
-        if (new_pos > arena->reserve_size) {
-            arena = bn_arenaRealloc(arena, new_pos);
-        }
-        alloc->data = arena;
-        return bn_arenaPush(
-            (BN_Arena*)alloc->data, params.size, params.non_zero
-        );
+        return bn_arenaPush((BN_Arena**)&alloc->data, params.size, params.non_zero);
     }
     case BN_AllocatorType_HeapAllocator:
         return bn_heapAllocatorPush(params.size, params.non_zero);
     case BN_AllocatorType_TempAllocator:
-        return bn_arenaPush(
-            (BN_Arena*)alloc->_temp.arena, params.size, params.non_zero
-        );
+        return bn_arenaPush((BN_Arena**)&alloc->_temp.arena, params.size, params.non_zero);
     default:
         bn_logPanic("Allocator not initialized");
         return NULL;
@@ -1156,47 +1173,58 @@ void bn_hashTableAppend(
     table->length++;
 }
 
-// static thread_local BN_Allocator _bn_context_allocator = {0};
-
-void bn_initContext(BN_ContextInitParams params) {
-    // _bn_context_allocator = bn_initAllocator((BN_AllocatorInitParams){
-    //     .reserve_size = Byte * 8,
-    //     .commit_size = Byte * 8,
-    //     .type = BN_AllocatorType_ArenaGrowing,
-    // });
-    // bn_context = bn_allocPushStruct(&_bn_context_allocator, BN_Context);
-    bn_context = malloc(sizeof(BN_Context));
-
-    bn_context->log_opts = params.log_opts;
-
-    if (params.log_handler == NULL) {
-        bn_context->log_handler = &bn_defaultLogHandler;
-        bn_logDebugf("BN: default log handler loaded");
-    }
-
-#if defined(BN_ALLOCATOR_BACKEND_VIRTUAL_MEMORY)
-    bn_logDebugf("BN: allocator backend: virtual memory");
-#elif defined(BN_ALLOCATOR_BACKEND_MALLOC)
-    bn_logDebugf("BN: allocator backend: malloc");
-#endif
-
-    bn_context->allocator = bn_initAllocator(params.allocator_params);
-
-    bn_context->temp_allocator = bn_initAllocator((BN_AllocatorInitParams){
-        .reserve_size = Byte * 8,
-        .commit_size = Byte * 8,
-        .type = BN_AllocatorType_TempAllocator,
-    });
+Vec3f32 vec3f32Add(Vec3f32 u, Vec3f32 v) {
+    return (Vec3f32){{u.x + v.x, u.y + v.y, u.z + v.z}};
 }
 
-void bn_destroyContext() {
-    bn_destroyAllocator(&bn_context->temp_allocator);
-    bn_destroyAllocator(&bn_context->allocator);
+Vec3f32 vec3f32AddScalar(Vec3f32 u, f32 s) {
+    return (Vec3f32){{u.x + s, u.y + s, u.z + s}};
+}
 
-    bn_logDebugf("BN: destroying context");
+Vec3f32 vec3f32Sub(Vec3f32 u, Vec3f32 v) {
+    return (Vec3f32){{u.x - v.x, u.y - v.y, u.z - v.z}};
+}
 
-    // bn_destroyAllocator(&_bn_context_allocator);
-    free(bn_context);
+Vec3f32 vec3f32Mult(Vec3f32 u, Vec3f32 v) {
+    return (Vec3f32){{u.x * v.x, u.y * v.y, u.z * v.z}};
+}
+
+Vec3f32 vec3f32MultScalar(Vec3f32 u, f32 s) {
+    return (Vec3f32){{u.x * s, u.y * s, u.z * s}};
+}
+
+Vec3f32 vec3f32DivScalar(Vec3f32 u, f32 s) {
+    return (Vec3f32)vec3f32MultScalar(u, (1 / s));
+}
+
+f32 vec3f32LengthSquared(Vec3f32 v) {
+    return v.x * v.x + v.y * v.y + v.z * v.z;
+}
+
+f32 vec3f32Length(Vec3f32 v) {
+    return sqrt(vec3f32LengthSquared(v));
+}
+
+Vec3f32 vec3f32UnitVector(Vec3f32 v) {
+    return vec3f32DivScalar(v, vec3f32Length(v));
+}
+
+f32 vec3f32Dot(Vec3f32 u, Vec3f32 v) {
+    return u.x * v.x + u.y * v.y + u.z * v.z;
+}
+
+Vec3f32 vec3f32Cross(Vec3f32 u, Vec3f32 v) {
+    return (Vec3f32){
+        {u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x}
+    };
+}
+
+Vec3f32 vec3f32Negative(Vec3f32 v) {
+    return (Vec3f32){
+        .x = -v.x,
+        .y = -v.y,
+        .z = -v.z,
+    };
 }
 
 #endif
