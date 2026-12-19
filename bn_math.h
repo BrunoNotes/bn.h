@@ -100,7 +100,17 @@ bn_vec4Prototype(f64);
 
 bn_vec2Math(f32) bn_vec2Math(f64) bn_vec3Math(f32) bn_vec3Math(f64) bn_vec4Math(
     f32
-) bn_vec4Math(f64)
+) bn_vec4Math(f64);
+
+#if !defined(bn_nearEpsilonf)
+    #define bn_nearEpsilonf 1e-4f
+#endif
+#if !defined(bn_nearEpsilond)
+    #define bn_nearEpsilond 1e-9
+#endif
+
+b8 bn_nearf(f32 a, f32 b);
+b8 bn_neard(f64 a, f64 b);
 
 #if defined(BN_IMPLEMENTATION)
 
@@ -215,8 +225,18 @@ bn_vec2Math(f32) bn_vec2Math(f64) bn_vec3Math(f32) bn_vec3Math(f64) bn_vec4Math(
         return (Vec4##T){{-v.x, -v.y, -v.z, -v.w}};                            \
     }
 
-    bn_vec2MathImpl(f32) bn_vec2MathImpl(f64) bn_vec3MathImpl(
-        f32
-    ) bn_vec3MathImpl(f64) bn_vec4MathImpl(f32) bn_vec4MathImpl(f64)
+bn_vec2MathImpl(f32) bn_vec2MathImpl(f64) bn_vec3MathImpl(f32) bn_vec3MathImpl(
+    f64
+) bn_vec4MathImpl(f32) bn_vec4MathImpl(f64);
+
+b8 bn_nearf(f32 a, f32 b) {
+    f32 d = a - b;
+    return d > -bn_nearEpsilonf && d < bn_nearEpsilonf;
+}
+
+b8 bn_neard(f64 a, f64 b) {
+    f64 d = a - b;
+    return d > -bn_nearEpsilond && d < bn_nearEpsilond;
+}
 
 #endif

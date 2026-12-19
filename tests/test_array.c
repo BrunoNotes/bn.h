@@ -1,6 +1,6 @@
 #include "test.h"
 
-static void test_array_heap(void) {
+static void testArrayHeap(void) {
     BN_Allocator alloc = bn_initAllocator((BN_AllocatorInitParams){
         .type = BN_AllocatorType_HeapAllocator,
     });
@@ -73,7 +73,7 @@ static void test_array_heap(void) {
     bn_destroyAllocator(&alloc);
 }
 
-static void test_array_arena(void) {
+static void testArrayArena(void) {
     BN_Allocator alloc = bn_initAllocator((BN_AllocatorInitParams){
         .type = BN_AllocatorType_ArenaGrowing,
         .reserve_size = kib(16),
@@ -131,7 +131,7 @@ static void test_array_arena(void) {
     bn_destroyAllocator(&alloc);
 }
 
-static void test_array_types(void) {
+static void testArrayTypes(void) {
     BN_Allocator alloc = bn_initAllocator((BN_AllocatorInitParams){
         .type = BN_AllocatorType_ArenaGrowing,
         .reserve_size = mib(4),
@@ -175,8 +175,8 @@ static void test_array_types(void) {
     bn_destroyAllocator(&alloc);
 }
 
-void test_array(void) {
-    test_array_heap();
-    test_array_arena();
-    test_array_types();
+void bn_testArray(void) {
+    testArrayHeap();
+    testArrayArena();
+    testArrayTypes();
 }

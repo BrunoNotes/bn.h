@@ -1,6 +1,6 @@
 #include "test.h"
 
-static void test_hash_vectors(void) {
+static void testHashVectors(void) {
     bn_check(bn_adler32("", 0) == 0x00000001u);
     bn_check(bn_crc32("", 0) == 0x00000000u);
     bn_check(bn_crc64("", 0) == 0x0000000000000000ull);
@@ -60,7 +60,7 @@ static void test_hash_vectors(void) {
     bn_check(bn_murmur64(big, sizeof(big)) == 0xc8107212135bdca2ull);
 }
 
-static void test_hash_properties(void) {
+static void testHashProperties(void) {
     static u8 data[1024];
     u64 state = 0x12345678u;
     for (usize i = 0; i < sizeof(data); i++) {
@@ -100,7 +100,7 @@ static void test_hash_properties(void) {
     bn_check(bn_adler32(data, sizeof(data)) != adler_before);
 }
 
-static void test_hash_table_basic(void) {
+static void testHashTableBasic(void) {
     BN_Allocator alloc = bn_initAllocator((BN_AllocatorInitParams){
         .type = BN_AllocatorType_HeapAllocator,
     });
@@ -142,7 +142,7 @@ static void test_hash_table_basic(void) {
     bn_destroyAllocator(&alloc);
 }
 
-static void test_hash_table_reserve(void) {
+static void testHashTableReserve(void) {
     BN_Allocator alloc = bn_initAllocator((BN_AllocatorInitParams){
         .type = BN_AllocatorType_ArenaGrowing,
     });
@@ -162,7 +162,7 @@ static void test_hash_table_reserve(void) {
     bn_destroyAllocator(&alloc);
 }
 
-static void test_hash_table_many(void) {
+static void testHashTableMany(void) {
     BN_Allocator alloc = bn_initAllocator((BN_AllocatorInitParams){
         .type = BN_AllocatorType_ArenaGrowing,
         .reserve_size = kib(16),
@@ -204,10 +204,10 @@ static void test_hash_table_many(void) {
     bn_destroyAllocator(&alloc);
 }
 
-void test_hash(void) {
-    test_hash_vectors();
-    test_hash_properties();
-    test_hash_table_basic();
-    test_hash_table_reserve();
-    test_hash_table_many();
+void bn_testHash(void) {
+    testHashVectors();
+    testHashProperties();
+    testHashTableBasic();
+    testHashTableReserve();
+    testHashTableMany();
 }

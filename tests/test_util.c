@@ -1,6 +1,6 @@
 #include "test.h"
 
-static void test_char_helpers(void) {
+static void testCharHelpers(void) {
     bn_check(bn_charToLower('A') == 'a');
     bn_check(bn_charToLower('Z') == 'z');
     bn_check(bn_charToLower('b') == 'b');
@@ -24,7 +24,7 @@ static void test_char_helpers(void) {
     bn_check(!bn_charIsDigit('-'));
 }
 
-static void test_math_macros(void) {
+static void testMathMacros(void) {
     bn_check(bn_min(3, 7) == 3);
     bn_check(bn_min(-1, -5) == -5);
     bn_check(bn_max(3, 7) == 7);
@@ -36,7 +36,7 @@ static void test_math_macros(void) {
     bn_check(bn_clamp(42, 0, 10) == 10);
 }
 
-static void test_pow2_macros(void) {
+static void testPow2Macros(void) {
     bn_check(bn_alignPow2(0, 8) == 0);
     bn_check(bn_alignPow2(1, 8) == 8);
     bn_check(bn_alignPow2(8, 8) == 8);
@@ -51,7 +51,7 @@ static void test_pow2_macros(void) {
     bn_check(!bn_isPow2(1000));
 }
 
-static void test_byte_macros(void) {
+static void testByteMacros(void) {
     bn_check(kiloByte == 1024);
     bn_check(megaByte == 1024 * 1024);
     bn_check(kib(4) == 4096);
@@ -61,7 +61,7 @@ static void test_byte_macros(void) {
     bn_check(BN_ARRAY_GROW_FORMULA(8) == 24);
 }
 
-static void test_defer(void) {
+static void testDefer(void) {
     i32 begins = 0;
     i32 ends = 0;
     i32 body = 0;
@@ -83,10 +83,10 @@ static void test_defer(void) {
     bn_check(loop_count == 21);
 }
 
-void test_util(void) {
-    test_char_helpers();
-    test_math_macros();
-    test_pow2_macros();
-    test_byte_macros();
-    test_defer();
+void bn_testUtil(void) {
+    testCharHelpers();
+    testMathMacros();
+    testPow2Macros();
+    testByteMacros();
+    testDefer();
 }

@@ -1,13 +1,13 @@
 #include "test.h"
 
-static void test_mkdir(void) {
+static void testMkdir(void) {
     String dir = strLit("bn_test_dir");
     bn_check(bn_mkdirIfNotExists(dir) == true);
     bn_check(bn_mkdirIfNotExists(dir) == true);
     remove("bn_test_dir");
 }
 
-static void test_file_io(void) {
+static void testFileIo(void) {
     String dir = strLit("bn_test_dir");
     bn_check(bn_mkdirIfNotExists(dir) == true);
 
@@ -66,7 +66,7 @@ static void test_file_io(void) {
     remove("bn_test_dir");
 }
 
-void test_file(void) {
-    test_mkdir();
-    test_file_io();
+void bn_testFile(void) {
+    testMkdir();
+    testFileIo();
 }

@@ -12,6 +12,13 @@ References:
 
 #define BN_IMPLEMENTATION
 #include "bn.h"
+
+## Name Format (rule of thumb)
+
+- camelCase for functions
+- TitleCase for types
+- snake_case for variables and files
+- types are prefixed with BN_, the rest with bn_
 */
 
 // clang-format off
@@ -1179,12 +1186,12 @@ bn_initArena(usize reserve_size, usize commit_size, BN_ArenaType type) {
     assert(reserve_size > 0);
     assert(commit_size > 0);
 
-#if defined(BN_ALLOCATOR_BACKEND_VIRTUAL_MEMORY)
-    usize page_size = bn_platformGetPageSize();
-
     if (reserve_size < BN_ARENA_BASE_POS) {
         reserve_size = BN_ARENA_BASE_POS;
     }
+#if defined(BN_ALLOCATOR_BACKEND_VIRTUAL_MEMORY)
+    usize page_size = bn_platformGetPageSize();
+
     reserve_size = bn_alignPow2(reserve_size, page_size);
     commit_size = bn_alignPow2(commit_size, page_size);
     commit_size = bn_min(commit_size, reserve_size);
@@ -1199,9 +1206,6 @@ bn_initArena(usize reserve_size, usize commit_size, BN_ArenaType type) {
         return NULL;
     }
 #else
-    if (reserve_size < BN_ARENA_BASE_POS) {
-        reserve_size = BN_ARENA_BASE_POS;
-    }
     reserve_size = bn_alignPow2(reserve_size, BN_ALLOCATOR_MIN_SIZE);
     commit_size = reserve_size;
 
@@ -1225,21 +1229,6 @@ bn_initArena(usize reserve_size, usize commit_size, BN_ArenaType type) {
     return block;
 }
 
-void bn_destroyArena(BN_Arena* arena) {
-    BN_Arena* block = arena->current;
-    while (block != NULL) {
-        BN_Arena* prev = block->prev;
-#if defined(BN_ALLOCATOR_BACKEND_VIRTUAL_MEMORY)
-        b8 released = bn_platformMemRelease(block, block->reserve_size);
-        (void)released;
-        assert(released == true);
-#else
-        free(block);
-#endif
-        block = prev;
-    }
-}
-
 static void bn__arenaReleaseBlock(BN_Arena* block) {
 #if defined(BN_ALLOCATOR_BACKEND_VIRTUAL_MEMORY)
     b8 released = bn_platformMemRelease(block, block->reserve_size);
@@ -1248,6 +1237,15 @@ static void bn__arenaReleaseBlock(BN_Arena* block) {
 #else
     free(block);
 #endif
+}
+
+void bn_destroyArena(BN_Arena* arena) {
+    BN_Arena* block = arena->current;
+    while (block != NULL) {
+        BN_Arena* prev = block->prev;
+        bn__arenaReleaseBlock(block);
+        block = prev;
+    }
 }
 
 void* bn_arenaPush(BN_Arena** arena, usize size, usize alignment, b8 non_zero) {

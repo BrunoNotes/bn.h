@@ -1,6 +1,6 @@
 #include "test.h"
 
-static void test_vec2(void) {
+static void testVec2(void) {
     Vec2f32 u = {{1.0f, 2.0f}};
     Vec2f32 v = {{3.0f, 4.0f}};
 
@@ -46,7 +46,7 @@ static void test_vec2(void) {
     bn_check(bn_neard(vec2f64Length(a), sqrt(1.5 * 1.5 + 2.5 * 2.5)));
 }
 
-static void test_vec3(void) {
+static void testVec3(void) {
     Vec3f32 x = {{1.0f, 0.0f, 0.0f}};
     Vec3f32 y = {{0.0f, 1.0f, 0.0f}};
     Vec3f32 z = {{0.0f, 0.0f, 1.0f}};
@@ -127,7 +127,7 @@ static void test_vec3(void) {
     bn_check(bn_neard(vec3f64Length(a), 2.0));
 }
 
-static void test_vec4(void) {
+static void testVec4(void) {
     Vec4f32 u = {{1.0f, 2.0f, 3.0f, 4.0f}};
     Vec4f32 v = {{5.0f, 6.0f, 7.0f, 8.0f}};
 
@@ -181,8 +181,8 @@ static void test_vec4(void) {
     bn_check(bn_neard(vec4f64Length(a), 2.0));
 }
 
-void test_math(void) {
-    test_vec2();
-    test_vec3();
-    test_vec4();
+void bn_testMath(void) {
+    testVec2();
+    testVec3();
+    testVec4();
 }

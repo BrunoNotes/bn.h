@@ -1,6 +1,6 @@
 #include "test.h"
 
-static void test_str_lit(void) {
+static void testStrLit(void) {
     String name = strLit("bn.h");
     bn_check(name.length == 4);
     bn_check(name.ptr != NULL);
@@ -17,7 +17,7 @@ static void test_str_lit(void) {
     bn_check(strcmp(out, "format!") == 0);
 }
 
-static void test_str_case(void) {
+static void testStrCase(void) {
     char buf[] = "Hello World 42";
     String s = {buf, sizeof(buf) - 1};
 
@@ -39,7 +39,7 @@ static void test_str_case(void) {
     bn_check(strcmp(dst, "A") == 0);
 }
 
-static void test_str_alloc(void) {
+static void testStrAlloc(void) {
     BN_Allocator alloc = bn_initAllocator((BN_AllocatorInitParams){
         .type = BN_AllocatorType_HeapAllocator,
     });
@@ -78,7 +78,7 @@ static void test_str_alloc(void) {
     bn_destroyAllocator(&alloc);
 }
 
-static void test_string_builder(void) {
+static void testStringBuilder(void) {
     BN_Allocator alloc = bn_initAllocator((BN_AllocatorInitParams){
         .type = BN_AllocatorType_ArenaGrowing,
         .reserve_size = mib(1),
@@ -111,9 +111,9 @@ static void test_string_builder(void) {
     bn_destroyAllocator(&alloc);
 }
 
-void test_string(void) {
-    test_str_lit();
-    test_str_case();
-    test_str_alloc();
-    test_string_builder();
+void bn_testString(void) {
+    testStrLit();
+    testStrCase();
+    testStrAlloc();
+    testStringBuilder();
 }

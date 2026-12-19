@@ -1,6 +1,6 @@
 #include "test.h"
 
-static void test_arena_basic(void) {
+static void testArenaBasic(void) {
     BN_Arena* arena = bn_initArena(kib(64), kib(4), BN_ArentaType_Static);
     bn_check(arena != NULL);
     bn_check(bn_arenaPos(arena) == BN_ARENA_BASE_POS);
@@ -40,7 +40,7 @@ static void test_arena_basic(void) {
     bn_destroyArena(arena);
 }
 
-static void test_arena_reuse_is_zeroed(void) {
+static void testArenaReuseIsZeroed(void) {
     BN_Arena* arena = bn_initArena(kib(64), kib(4), BN_ArentaType_Static);
 
     u8* first = (u8*)bn_arenaPush(&arena, 256, 0, true);
@@ -63,7 +63,7 @@ static void test_arena_reuse_is_zeroed(void) {
     bn_destroyArena(arena);
 }
 
-static void test_arena_static_overflow(void) {
+static void testArenaStaticOverflow(void) {
     BN_Arena* arena = bn_initArena(kib(16), kib(4), BN_ArentaType_Static);
 
     void* ok = bn_arenaPush(&arena, kib(8), 0, false);
@@ -75,7 +75,7 @@ static void test_arena_static_overflow(void) {
     bn_destroyArena(arena);
 }
 
-static void test_arena_growth(void) {
+static void testArenaGrowth(void) {
     BN_Arena* arena = bn_initArena(kib(16), kib(4), BN_ArenaType_Growing);
     bn_check(arena->current == arena);
 
@@ -107,7 +107,7 @@ static void test_arena_growth(void) {
     bn_destroyArena(arena);
 }
 
-static void test_arena_pop_to_frees_chain(void) {
+static void testArenaPopToFreesChain(void) {
     BN_Arena* arena = bn_initArena(kib(16), kib(4), BN_ArenaType_Growing);
 
     u8* keep = (u8*)bn_arenaPush(&arena, 100, 0, true);
@@ -134,7 +134,7 @@ static void test_arena_pop_to_frees_chain(void) {
     bn_destroyArena(arena);
 }
 
-static void test_temp_arena(void) {
+static void testTempArena(void) {
     BN_Arena* arena = bn_initArena(kib(64), kib(4), BN_ArenaType_Growing);
 
     i32* keep = (i32*)bn_arenaPush(&arena, sizeof(i32), 0, false);
@@ -153,7 +153,7 @@ static void test_temp_arena(void) {
     bn_destroyArena(arena);
 }
 
-static void test_allocator_arena(void) {
+static void testAllocatorArena(void) {
     BN_Allocator frame = bn_initAllocator((BN_AllocatorInitParams){
         .type = BN_AllocatorType_ArenaGrowing,
         .reserve_size = mib(4),
@@ -197,7 +197,7 @@ static void test_allocator_arena(void) {
     bn_destroyAllocator(&frame);
 }
 
-static void test_allocator_heap(void) {
+static void testAllocatorHeap(void) {
     BN_Allocator heap = bn_initAllocator((BN_AllocatorInitParams){
         .type = BN_AllocatorType_HeapAllocator,
     });
@@ -237,7 +237,7 @@ static void test_allocator_heap(void) {
     bn_destroyAllocator(&heap);
 }
 
-static void test_allocator_temp(void) {
+static void testAllocatorTemp(void) {
     BN_Allocator alloc = bn_initAllocator((BN_AllocatorInitParams){
         .type = BN_AllocatorType_TempAllocator,
     });
@@ -269,14 +269,14 @@ static void test_allocator_temp(void) {
     bn_destroyAllocator(&alloc);
 }
 
-void test_allocator(void) {
-    test_arena_basic();
-    test_arena_reuse_is_zeroed();
-    test_arena_static_overflow();
-    test_arena_growth();
-    test_arena_pop_to_frees_chain();
-    test_temp_arena();
-    test_allocator_arena();
-    test_allocator_heap();
-    test_allocator_temp();
+void bn_testAllocator(void) {
+    testArenaBasic();
+    testArenaReuseIsZeroed();
+    testArenaStaticOverflow();
+    testArenaGrowth();
+    testArenaPopToFreesChain();
+    testTempArena();
+    testAllocatorArena();
+    testAllocatorHeap();
+    testAllocatorTemp();
 }
