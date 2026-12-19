@@ -8,6 +8,7 @@ References:
 - odin (https://odin-lang.org)
 - gb.h (https://github.com/gingerBill/gb)
 - MagicalBat (https://www.youtube.com/@Magicalbat)
+- Raddebugger - (https://github.com/EpicGames/raddebugger)
 
 #define BN_IMPLEMENTATION
 #include "bn.h"
@@ -273,7 +274,7 @@ void string_example(void) {
 
 typedef struct {
     char* ptr;
-    usize length;
+    isize length;
 } String;
 
 // TODO: make a sort string
@@ -284,7 +285,7 @@ typedef struct {
     #define strLit(s) (String){(char*)(s), sizeof((s)) - 1} // makes a string from char*
 #endif
 #if !defined(strFmt)
-    #define strFmt(s) (s).length, (s).ptr // to be used with "%.*s" in printf for example
+    #define strFmt(s) (i32)(s).length, (s).ptr // to be used with "%.*s" in printf for example
 #endif
 
 #if !defined(strLitAlloc)
@@ -301,8 +302,8 @@ typedef struct {
 
 void bn_strToLower(String* str);
 void bn_strToUpper(String* str);
-String bn_strToLowerBuf(String src, char* buf, usize cap);
-String bn_strToUpperBuf(String src, char* buf, usize cap);
+String bn_strToLowerBuf(String src, char* buf, isize cap);
+String bn_strToUpperBuf(String src, char* buf, isize cap);
 
 #if !defined(byte)
     #define byte 1
@@ -444,14 +445,18 @@ typedef enum {
     BN_ArenaType_Growing,
 } BN_ArenaType;
 
-typedef struct {
+typedef struct BN_Arena BN_Arena;
+struct BN_Arena {
+    BN_Arena* current;
+    BN_Arena* prev;
     usize reserve_size;
     usize commit_size;
+    usize base_pos;
     usize pos;
     usize commit_pos;
     usize max_used_pos;
     BN_ArenaType type;
-} BN_Arena;
+};
 
 // clang-format off
 #if !defined(BN_ARENA_BASE_POS)
@@ -470,7 +475,7 @@ void* bn_arenaPush(BN_Arena** arena, usize size, usize alignment, b8 non_zero);
 b8 bn_arenaTryExtend(
     BN_Arena** arena, void* ptr, usize old_size, usize new_size
 );
-BN_Arena* bn_arenaRealloc(BN_Arena* arena, usize new_pos);
+usize bn_arenaPos(BN_Arena* arena);
 void bn_arenaPop(BN_Arena* arena, usize size);
 void bn_arenaPopTo(BN_Arena* arena, usize pos);
 
@@ -941,28 +946,28 @@ inline b8 bn_charIsDigit(char c) {
 inline void bn_strToLower(String* str) {
     if (!str->ptr)
         return;
-    for (usize i = 0; i < str->length; i++) {
+    for (isize i = 0; i < str->length; i++) {
         str->ptr[i] = bn_charToLower(str->ptr[i]);
     }
 }
 
 inline void bn_strToUpper(String* str) {
-    for (usize i = 0; i < str->length; i++) {
+    for (isize i = 0; i < str->length; i++) {
         str->ptr[i] = bn_charToUpper(str->ptr[i]);
     }
 }
 
-inline String bn_strToLowerBuf(String src, char* buf, usize cap) {
-    usize n = src.length < cap - 1 ? src.length : cap - 1;
-    for (usize i = 0; i < n; i++)
+inline String bn_strToLowerBuf(String src, char* buf, isize cap) {
+    isize n = src.length < cap - 1 ? src.length : cap - 1;
+    for (isize i = 0; i < n; i++)
         buf[i] = bn_charToLower(src.ptr[i]);
     buf[n] = '\0';
     return (String){buf, n};
 }
 
-inline String bn_strToUpperBuf(String src, char* buf, usize cap) {
-    usize n = src.length < cap - 1 ? src.length : cap - 1;
-    for (usize i = 0; i < n; i++)
+inline String bn_strToUpperBuf(String src, char* buf, isize cap) {
+    isize n = src.length < cap - 1 ? src.length : cap - 1;
+    for (isize i = 0; i < n; i++)
         buf[i] = bn_charToUpper(src.ptr[i]);
     buf[n] = '\0';
     return (String){buf, n};
@@ -1177,37 +1182,71 @@ bn_initArena(usize reserve_size, usize commit_size, BN_ArenaType type) {
 #if defined(BN_ALLOCATOR_BACKEND_VIRTUAL_MEMORY)
     usize page_size = bn_platformGetPageSize();
 
+    if (reserve_size < BN_ARENA_BASE_POS) {
+        reserve_size = BN_ARENA_BASE_POS;
+    }
     reserve_size = bn_alignPow2(reserve_size, page_size);
     commit_size = bn_alignPow2(commit_size, page_size);
+    commit_size = bn_min(commit_size, reserve_size);
 
-    BN_Arena* arena = (BN_Arena*)bn_platformMemReserve(reserve_size);
+    BN_Arena* block = (BN_Arena*)bn_platformMemReserve(reserve_size);
+    if (block == NULL) {
+        return NULL;
+    }
 
-    if (!bn_platformMemCommit(arena, commit_size)) {
+    if (!bn_platformMemCommit(block, commit_size)) {
+        bn_platformMemRelease(block, reserve_size);
         return NULL;
     }
 #else
+    if (reserve_size < BN_ARENA_BASE_POS) {
+        reserve_size = BN_ARENA_BASE_POS;
+    }
     reserve_size = bn_alignPow2(reserve_size, BN_ALLOCATOR_MIN_SIZE);
-    BN_Arena* arena = (BN_Arena*)malloc(reserve_size);
-    assert(arena != NULL);
+    commit_size = reserve_size;
+
+    BN_Arena* block = (BN_Arena*)malloc(reserve_size);
+    assert(block != NULL);
+    if (block == NULL) {
+        return NULL;
+    }
 #endif
 
-    arena->reserve_size = reserve_size;
-    arena->commit_size = commit_size;
-    arena->pos = BN_ARENA_BASE_POS;
-    arena->commit_pos = commit_size;
-    arena->max_used_pos = BN_ARENA_BASE_POS;
-    arena->type = type;
+    block->current = block;
+    block->prev = NULL;
+    block->reserve_size = reserve_size;
+    block->commit_size = commit_size;
+    block->base_pos = 0;
+    block->pos = BN_ARENA_BASE_POS;
+    block->commit_pos = commit_size;
+    block->max_used_pos = BN_ARENA_BASE_POS;
+    block->type = type;
 
-    return arena;
+    return block;
 }
 
 void bn_destroyArena(BN_Arena* arena) {
+    BN_Arena* block = arena->current;
+    while (block != NULL) {
+        BN_Arena* prev = block->prev;
 #if defined(BN_ALLOCATOR_BACKEND_VIRTUAL_MEMORY)
-    b8 released = bn_platformMemRelease(arena, arena->reserve_size);
+        b8 released = bn_platformMemRelease(block, block->reserve_size);
+        (void)released;
+        assert(released == true);
+#else
+        free(block);
+#endif
+        block = prev;
+    }
+}
+
+static void bn__arenaReleaseBlock(BN_Arena* block) {
+#if defined(BN_ALLOCATOR_BACKEND_VIRTUAL_MEMORY)
+    b8 released = bn_platformMemRelease(block, block->reserve_size);
     (void)released;
     assert(released == true);
 #else
-    free(arena);
+    free(block);
 #endif
 }
 
@@ -1217,46 +1256,62 @@ void* bn_arenaPush(BN_Arena** arena, usize size, usize alignment, b8 non_zero) {
     }
     assert(bn_isPow2(alignment));
 
-    usize pos_aligned = bn_alignPow2((*arena)->pos, alignment);
+    BN_Arena* head = *arena;
+    BN_Arena* block = head->current;
+
+    usize pos_aligned = bn_alignPow2(block->pos, alignment);
     usize new_pos = pos_aligned + size;
 
-    // Grow arena if needed
-    if (new_pos > (*arena)->reserve_size) {
-        if ((*arena)->type != BN_ArenaType_Growing) {
+    // Chain a new block when the current one is full (never moves prior data)
+    if (new_pos > block->reserve_size) {
+        if (head->type != BN_ArenaType_Growing) {
             return NULL;
         }
-        *arena = bn_arenaRealloc(*arena, new_pos);
-        if (new_pos > (*arena)->reserve_size) {
+
+        usize need = bn_alignPow2(BN_ARENA_BASE_POS + size, alignment);
+        usize block_reserve = bn_max(head->reserve_size, need);
+
+        BN_Arena* next =
+            bn_initArena(block_reserve, head->commit_size, head->type);
+        if (next == NULL) {
             return NULL;
         }
+
+        next->prev = block;
+        next->base_pos = block->base_pos + block->reserve_size;
+        head->current = next;
+        block = next;
+
+        pos_aligned = bn_alignPow2(block->pos, alignment);
+        new_pos = pos_aligned + size;
     }
 
-    if (new_pos > (*arena)->commit_pos) {
+    if (new_pos > block->commit_pos) {
         usize new_commit_pos = new_pos;
-        new_commit_pos += (*arena)->commit_size - 1;
-        new_commit_pos -= new_commit_pos % (*arena)->commit_size;
-        new_commit_pos = bn_min(new_commit_pos, (*arena)->reserve_size);
+        new_commit_pos += block->commit_size - 1;
+        new_commit_pos -= new_commit_pos % block->commit_size;
+        new_commit_pos = bn_min(new_commit_pos, block->reserve_size);
 
 #if defined(BN_ALLOCATOR_BACKEND_VIRTUAL_MEMORY)
-        u8* mem = (u8*)*arena + (*arena)->commit_pos;
-        usize commit_size = new_commit_pos - (*arena)->commit_pos;
+        u8* mem = (u8*)block + block->commit_pos;
+        usize commit_size = new_commit_pos - block->commit_pos;
 
         if (!bn_platformMemCommit(mem, commit_size)) {
             return NULL;
         }
 #endif
 
-        (*arena)->commit_pos = new_commit_pos;
+        block->commit_pos = new_commit_pos;
     }
 
-    (*arena)->pos = new_pos;
+    block->pos = new_pos;
 
-    usize prev_max_used_pos = (*arena)->max_used_pos;
+    usize prev_max_used_pos = block->max_used_pos;
     if (new_pos > prev_max_used_pos) {
-        (*arena)->max_used_pos = new_pos;
+        block->max_used_pos = new_pos;
     }
 
-    u8* out = (u8*)*arena + pos_aligned;
+    u8* out = (u8*)block + pos_aligned;
 
     b8 new_allocation = false;
 #if defined(BN_ALLOCATOR_BACKEND_VIRTUAL_MEMORY)
@@ -1277,121 +1332,92 @@ b8 bn_arenaTryExtend(
         return false;
     }
 
+    BN_Arena* block = (*arena)->current;
     u8* block_end = (u8*)ptr + old_size;
-    if (block_end != (u8*)*arena + (*arena)->pos) {
+    if (block_end != (u8*)block + block->pos) {
         return false;
     }
 
-    usize new_pos = (usize)(block_end - (u8*)*arena) + (new_size - old_size);
-    if (new_pos > (*arena)->reserve_size) {
+    usize block_off = (usize)((u8*)ptr - (u8*)block);
+    usize new_pos = block_off + new_size;
+    if (new_pos > block->reserve_size) {
         return false;
     }
 
-    usize prev_max_used_pos = (*arena)->max_used_pos;
+    usize prev_max_used_pos = block->max_used_pos;
 
-    if (new_pos > (*arena)->commit_pos) {
+    if (new_pos > block->commit_pos) {
         usize new_commit_pos = new_pos;
-        new_commit_pos += (*arena)->commit_size - 1;
-        new_commit_pos -= new_commit_pos % (*arena)->commit_size;
-        new_commit_pos = bn_min(new_commit_pos, (*arena)->reserve_size);
+        new_commit_pos += block->commit_size - 1;
+        new_commit_pos -= new_commit_pos % block->commit_size;
+        new_commit_pos = bn_min(new_commit_pos, block->reserve_size);
 
 #if defined(BN_ALLOCATOR_BACKEND_VIRTUAL_MEMORY)
-        u8* mem = (u8*)*arena + (*arena)->commit_pos;
-        usize commit_size = new_commit_pos - (*arena)->commit_pos;
+        u8* mem = (u8*)block + block->commit_pos;
+        usize commit_size = new_commit_pos - block->commit_pos;
 
         if (!bn_platformMemCommit(mem, commit_size)) {
             return false;
         }
 #endif
 
-        (*arena)->commit_pos = new_commit_pos;
+        block->commit_pos = new_commit_pos;
     }
 
     b8 reused = true;
 #if defined(BN_ALLOCATOR_BACKEND_VIRTUAL_MEMORY)
-    reused = block_end < (u8*)*arena + prev_max_used_pos;
+    reused = block_end < (u8*)block + prev_max_used_pos;
 #endif
     if (reused) {
         memset(block_end, 0, new_size - old_size);
     }
 
-    (*arena)->pos = new_pos;
+    block->pos = new_pos;
     if (new_pos > prev_max_used_pos) {
-        (*arena)->max_used_pos = new_pos;
+        block->max_used_pos = new_pos;
     }
 
     return true;
 }
 
-BN_Arena* bn_arenaRealloc(BN_Arena* arena, usize new_pos) {
-    usize new_reserve_size = arena->reserve_size * 2;
-    while (new_reserve_size < new_pos) {
-        new_reserve_size *= 2;
-    }
-    usize commit_size = arena->commit_size;
-    usize pos = arena->pos;
-
-#if defined(BN_ALLOCATOR_BACKEND_VIRTUAL_MEMORY)
-    usize page_size = bn_platformGetPageSize();
-    new_reserve_size = bn_alignPow2(new_reserve_size, page_size);
-
-    BN_Arena* new_arena = (BN_Arena*)bn_platformMemReserve(new_reserve_size);
-    assert(new_arena != NULL);
-
-    usize live_bytes = arena->max_used_pos;
-    if (live_bytes < pos) {
-        live_bytes = pos;
-    }
-    live_bytes = bn_alignPow2(live_bytes, page_size);
-
-    if (!bn_platformMemCommit(new_arena, live_bytes)) {
-        bn_platformMemRelease(new_arena, new_reserve_size);
-        return arena;
-    }
-    // Copy the live data and everything ever written, re-commit the rest on
-    // demand
-    memcpy(new_arena, arena, live_bytes);
-
-    new_arena->reserve_size = new_reserve_size;
-    new_arena->commit_size = commit_size;
-    new_arena->pos = pos;
-    new_arena->commit_pos = live_bytes;
-    new_arena->max_used_pos = arena->max_used_pos;
-
-    bn_platformMemRelease(arena, arena->reserve_size);
-#else
-    usize commit_pos = arena->commit_pos;
-    new_reserve_size = bn_alignPow2(new_reserve_size, BN_ALLOCATOR_MIN_SIZE);
-
-    BN_Arena* new_arena = (BN_Arena*)realloc(arena, new_reserve_size);
-    if (new_arena == NULL) {
-        return arena;
-    }
-
-    new_arena->reserve_size = new_reserve_size;
-    new_arena->commit_size = commit_size;
-    new_arena->pos = pos;
-    new_arena->commit_pos = commit_pos;
-    new_arena->max_used_pos = arena->max_used_pos;
-#endif
-
-    return new_arena;
+usize bn_arenaPos(BN_Arena* arena) {
+    BN_Arena* block = arena->current;
+    return block->base_pos + block->pos;
 }
 
 void bn_arenaPop(BN_Arena* arena, usize size) {
-    size = bn_min(size, arena->pos - BN_ARENA_BASE_POS);
-    arena->pos -= size;
+    usize pos = bn_arenaPos(arena);
+    usize target = pos > size ? pos - size : BN_ARENA_BASE_POS;
+    bn_arenaPopTo(arena, target);
 }
 
 void bn_arenaPopTo(BN_Arena* arena, usize pos) {
-    usize size = pos < arena->pos ? arena->pos - pos : 0;
-    bn_arenaPop(arena, size);
+    if (pos < BN_ARENA_BASE_POS) {
+        pos = BN_ARENA_BASE_POS;
+    }
+
+    BN_Arena* block = arena->current;
+    while (block->prev != NULL && block->base_pos >= pos) {
+        BN_Arena* prev = block->prev;
+        bn__arenaReleaseBlock(block);
+        block = prev;
+    }
+    arena->current = block;
+
+    usize new_pos = pos - block->base_pos;
+    if (new_pos < BN_ARENA_BASE_POS) {
+        new_pos = BN_ARENA_BASE_POS;
+    }
+    if (new_pos > block->pos) {
+        new_pos = block->pos;
+    }
+    block->pos = new_pos;
 }
 
 BN_TempArena bn_beginTempArena(BN_Arena* arena) {
     return (BN_TempArena){
         .arena = arena,
-        .start_pos = arena->pos,
+        .start_pos = bn_arenaPos(arena),
     };
 }
 

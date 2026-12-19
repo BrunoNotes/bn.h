@@ -1,4 +1,33 @@
-all:
-	@-mkdir bin
-	$(CC) test/main.c -DDEBUG -g -lm -o bin/main.bin
-	./bin/main.bin
+config ?= debug
+
+CC := clang
+CFLAGS := -Wall -Wextra -std=c11
+DEBUG_FLAGS := -DDEBUG -g
+RELEASE_FLAGS := -DNDEBUG -O3
+IFLAGS := -I./include
+EXECUTABLE := main.bin
+SOURCES := $(wildcard tests/*.c)
+
+ifeq ($(OS),Windows_NT)
+	EXECUTABLE = main.exe
+else
+	CFLAGS += -lm
+	DEBUG_FLAGS += -fsanitize=address
+endif
+
+ifeq ($(config), debug)
+	CFLAGS += $(DEBUG_FLAGS)
+else
+	CFLAGS += $(RELEASE_FLAGS)
+endif
+
+all: build run
+
+run:
+	./build/$(EXECUTABLE)
+
+.PHONY: build
+build:
+	@-mkdir build
+	$(CC) $(SOURCES) -o build/$(EXECUTABLE) $(IFLAGS) $(CFLAGS)
+
