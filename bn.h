@@ -46,12 +46,6 @@ References:
     #endif
 #endif
 
-#if !defined(BN_ARCH_64_BIT)
-    #if UINTPTR_MAX == 0xffffffffffffffffull
-        #define BN_ARCH_64_BIT
-    #endif
-#endif
-
 // clang-format on
 
 #if defined(__cplusplus)
@@ -904,6 +898,14 @@ void bn_fileClose(FILE* file);
 
 String* bn_strAlloc(const char* ptr, usize length, BN_Allocator* alloc);
 String* bn_strClone(String src, BN_Allocator* alloc);
+
+// clang-format off
+#if !defined(BN_ARCH_64_BIT)
+    #if UINTPTR_MAX == 0xffffffffffffffffull
+        #define BN_ARCH_64_BIT
+    #endif
+#endif
+// clang-format on
 
 // ----------------------------------------------------------------------------
 // init BN_IMPLEMENTATION
