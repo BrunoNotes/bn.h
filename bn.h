@@ -259,8 +259,8 @@ typedef ptrdiff_t isize;
     #endif
 #endif
 
-#if !defined(bn_arrayLen)
-    #define bn_arrayLen(a) (sizeof(a) / sizeof(a[0]))
+#if !defined(bn_staticArrayLength)
+    #define bn_staticArrayLength(a) (sizeof(a) / sizeof(a[0]))
 #endif
 
 // clang-format on
