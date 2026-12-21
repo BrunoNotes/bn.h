@@ -98,16 +98,35 @@ bn_vec3Prototype(f64);
 bn_vec4Prototype(f32);
 bn_vec4Prototype(f64);
 
-bn_vec2Math(f32) bn_vec2Math(f64) bn_vec3Math(f32) bn_vec3Math(f64) bn_vec4Math(
-    f32
-) bn_vec4Math(f64);
+bn_vec2Prototype(i32);
+bn_vec2Prototype(i64);
+bn_vec3Prototype(i32);
+bn_vec3Prototype(i64);
+bn_vec4Prototype(i32);
+bn_vec4Prototype(i64);
 
+bn_vec2Math(f32);
+bn_vec2Math(f64);
+bn_vec3Math(f32);
+bn_vec3Math(f64);
+bn_vec4Math(f32);
+bn_vec4Math(f64);
+
+bn_vec2Math(i32);
+bn_vec2Math(i64);
+bn_vec3Math(i32);
+bn_vec3Math(i64);
+bn_vec4Math(i32);
+bn_vec4Math(i64);
+
+// clang-format off
 #if !defined(bn_nearEpsilonf)
     #define bn_nearEpsilonf 1e-4f
 #endif
 #if !defined(bn_nearEpsilond)
     #define bn_nearEpsilond 1e-9
 #endif
+// clang-format on
 
 b8 bn_nearf(f32 a, f32 b);
 b8 bn_neard(f64 a, f64 b);
@@ -225,9 +244,19 @@ b8 bn_neard(f64 a, f64 b);
         return (Vec4##T){{-v.x, -v.y, -v.z, -v.w}};                            \
     }
 
-bn_vec2MathImpl(f32) bn_vec2MathImpl(f64) bn_vec3MathImpl(f32) bn_vec3MathImpl(
-    f64
-) bn_vec4MathImpl(f32) bn_vec4MathImpl(f64);
+bn_vec2MathImpl(f32);
+bn_vec2MathImpl(f64);
+bn_vec3MathImpl(f32);
+bn_vec3MathImpl(f64);
+bn_vec4MathImpl(f32);
+bn_vec4MathImpl(f64);
+
+bn_vec2MathImpl(i32);
+bn_vec2MathImpl(i64);
+bn_vec3MathImpl(i32);
+bn_vec3MathImpl(i64);
+bn_vec4MathImpl(i32);
+bn_vec4MathImpl(i64);
 
 b8 bn_nearf(f32 a, f32 b) {
     f32 d = a - b;
