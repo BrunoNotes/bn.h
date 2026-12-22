@@ -925,32 +925,32 @@ String* bn_strClone(String src, BN_Allocator* alloc);
 
 #if defined(BN_IMPLEMENTATION)
 
-inline char bn_charToLower(char c) {
+char bn_charToLower(char c) {
     if (c >= 'A' && c <= 'Z')
         return 'a' + (c - 'A');
     return c;
 }
 
-inline char bn_charToUpper(char c) {
+char bn_charToUpper(char c) {
     if (c >= 'a' && c <= 'z')
         return 'A' + (c - 'a');
     return c;
 }
 
-inline b8 bn_charIsSpace(char c) {
+b8 bn_charIsSpace(char c) {
     if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' ||
         c == '\v')
         return true;
     return false;
 }
 
-inline b8 bn_charIsDigit(char c) {
+b8 bn_charIsDigit(char c) {
     if (c >= '0' && c <= '9')
         return true;
     return false;
 }
 
-inline void bn_strToLower(String* str) {
+void bn_strToLower(String* str) {
     if (!str->ptr)
         return;
     for (isize i = 0; i < str->length; i++) {
@@ -958,13 +958,13 @@ inline void bn_strToLower(String* str) {
     }
 }
 
-inline void bn_strToUpper(String* str) {
+void bn_strToUpper(String* str) {
     for (isize i = 0; i < str->length; i++) {
         str->ptr[i] = bn_charToUpper(str->ptr[i]);
     }
 }
 
-inline String bn_strToLowerBuf(String src, char* buf, isize cap) {
+String bn_strToLowerBuf(String src, char* buf, isize cap) {
     isize n = src.length < cap - 1 ? src.length : cap - 1;
     for (isize i = 0; i < n; i++)
         buf[i] = bn_charToLower(src.ptr[i]);
@@ -972,7 +972,7 @@ inline String bn_strToLowerBuf(String src, char* buf, isize cap) {
     return (String){buf, n};
 }
 
-inline String bn_strToUpperBuf(String src, char* buf, isize cap) {
+String bn_strToUpperBuf(String src, char* buf, isize cap) {
     isize n = src.length < cap - 1 ? src.length : cap - 1;
     for (isize i = 0; i < n; i++)
         buf[i] = bn_charToUpper(src.ptr[i]);
@@ -2267,7 +2267,7 @@ void bn_fileClose(FILE* file) {
     fclose(file);
 }
 
-inline String* bn_strAlloc(const char* ptr, usize length, BN_Allocator* alloc) {
+String* bn_strAlloc(const char* ptr, usize length, BN_Allocator* alloc) {
     String* str = (String*)bn_allocatorPush(
         (BN_AllocatorParams){
             .size = sizeof(String) + length + 1, .non_zero = true
@@ -2281,7 +2281,7 @@ inline String* bn_strAlloc(const char* ptr, usize length, BN_Allocator* alloc) {
     return str;
 }
 
-inline String* bn_strClone(String src, BN_Allocator* alloc) {
+String* bn_strClone(String src, BN_Allocator* alloc) {
     return bn_strAlloc(src.ptr, src.length, alloc);
 }
 
