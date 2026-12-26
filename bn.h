@@ -899,8 +899,6 @@ void bn_hashTableAppend(
 #endif
 // clang-format on
 
-b8 bn_mkdirIfNotExists(String path);
-
 typedef enum {
     BN_FileMode_Read,
     BN_FileMode_Write,
@@ -913,11 +911,11 @@ typedef enum {
 FILE* bn_fileOpen(String path, BN_FileMode mode);
 void bn_fileClose(FILE* file);
 
-b8 bn_remove(String path);
-b8 bn_removeAll(String path);
+b8 bn_mkdir(String path, b8 recursive);
+b8 bn_remove(String path, b8 recursive);
 b8 bn_symlink(String target, String link_path);
 b8 bn_copyFile(String dst, String src);
-b8 bn_copyDirAll(String dst, String src);
+b8 bn_copyDir(String dst, String src, b8 recursive);
 
 String* bn_strAlloc(const char* ptr, usize length, BN_Allocator* alloc);
 String* bn_strClone(String src, BN_Allocator* alloc);
@@ -940,7 +938,7 @@ void process_example(BN_Allocator* arena) {
             bn_logErrorf("exited with %d", state.exit_code);
         }
         if (desc.std_out != NULL) {
-            bn_fileClose(desc);
+            bn_fileClose(desc.std_out);
         }
     }
 }
@@ -2274,45 +2272,62 @@ void bn_hashTableAppend(
     table->items[idx].value = value;
 }
 
-b8 bn_mkdirIfNotExists(String path) {
-    for (isize i = 1; i < path.length; i++) {
-#if defined(BN_PLATFORM_WINDOWS)
-        b8 is_sep = path.ptr[i] == '/' || path.ptr[i] == '\\';
-#else
-        b8 is_sep = path.ptr[i] == '/';
+// clang-format off
+#if !defined(BN_MAX_PATH)
+    #define BN_MAX_PATH 4096
 #endif
-        if (!is_sep) {
-            continue;
-        }
-        if (i == 2 && path.ptr[1] == ':') {
-            continue;
-        }
+// clang-format on
 
-        char sep = path.ptr[i];
-        path.ptr[i] = '\0';
+b8 bn_mkdir(String path, b8 recursive) {
+    if (path.length <= 0 || path.length >= BN_MAX_PATH) {
+        bn_logErrorf("Invalid path: %.*s", strFmt(path));
+        return false;
+    }
+
+    char buf[BN_MAX_PATH];
+    memcpy(buf, path.ptr, (usize)path.length);
+    buf[path.length] = '\0';
+
+    if (recursive) {
+        for (isize i = 1; i < path.length; i++) {
 #if defined(BN_PLATFORM_WINDOWS)
-        b8 created = CreateDirectoryA(path.ptr, NULL) ||
-                     GetLastError() == ERROR_ALREADY_EXISTS;
+            b8 is_sep = buf[i] == '/' || buf[i] == '\\';
 #else
-        b8 created = mkdir(path.ptr, 0755) == 0 || errno == EEXIST;
+            b8 is_sep = buf[i] == '/';
 #endif
-        path.ptr[i] = sep;
+            if (!is_sep) {
+                continue;
+            }
+            if (i == 2 && buf[1] == ':') {
+                continue;
+            }
 
-        if (!created) {
-            bn_logErrorf("Errors creating %s", path.ptr);
-            return false;
+            char sep = buf[i];
+            buf[i] = '\0';
+#if defined(BN_PLATFORM_WINDOWS)
+            b8 created = CreateDirectoryA(buf, NULL) ||
+                         GetLastError() == ERROR_ALREADY_EXISTS;
+#else
+            b8 created = mkdir(buf, 0755) == 0 || errno == EEXIST;
+#endif
+            buf[i] = sep;
+
+            if (!created) {
+                bn_logErrorf("Errors creating %s", buf);
+                return false;
+            }
         }
     }
 
 #if defined(BN_PLATFORM_WINDOWS)
-    if (!CreateDirectoryA(path.ptr, NULL) &&
+    if (!CreateDirectoryA(buf, NULL) &&
         GetLastError() != ERROR_ALREADY_EXISTS) {
-        bn_logErrorf("Errors creating %s", path.ptr);
+        bn_logErrorf("Errors creating %s", buf);
         return false;
     }
 #else
-    if (mkdir(path.ptr, 0755) != 0 && errno != EEXIST) {
-        bn_logErrorf("Errors creating %s", path.ptr);
+    if (mkdir(buf, 0755) != 0 && errno != EEXIST) {
+        bn_logErrorf("Errors creating %s", buf);
         return false;
     }
 #endif
@@ -2364,21 +2379,15 @@ void bn_fileClose(FILE* file) {
     fclose(file);
 }
 
-b8 bn_remove(String path) {
-    if (remove(path.ptr) != 0) {
-        bn_logErrorf("Error removing %s", path.ptr);
-        return false;
+b8 bn_remove(String path, b8 recursive) {
+    if (!recursive) {
+        if (remove(path.ptr) != 0) {
+            bn_logErrorf("Error removing %s", path.ptr);
+            return false;
+        }
+        return true;
     }
-    return true;
-}
 
-// clang-format off
-#if !defined(BN_MAX_PATH)
-    #define BN_MAX_PATH 4096
-#endif
-// clang-format on
-
-b8 bn_removeAll(String path) {
 #if defined(BN_PLATFORM_WINDOWS)
     DWORD attrs = GetFileAttributesA(path.ptr);
     if (attrs == INVALID_FILE_ATTRIBUTES) {
@@ -2387,7 +2396,7 @@ b8 bn_removeAll(String path) {
             last_error == ERROR_PATH_NOT_FOUND) {
             return true;
         }
-        bn_printLastWindowsError("removeAll");
+        bn_printLastWindowsError("remove");
         return false;
     }
 
@@ -2396,7 +2405,7 @@ b8 bn_removeAll(String path) {
             SetFileAttributesA(path.ptr, FILE_ATTRIBUTE_NORMAL);
         }
         if (!DeleteFileA(path.ptr)) {
-            bn_printLastWindowsError("removeAll");
+            bn_printLastWindowsError("remove");
             return false;
         }
         return true;
@@ -2414,7 +2423,7 @@ b8 bn_removeAll(String path) {
     HANDLE find = FindFirstFileA(pattern, &data);
     if (find == INVALID_HANDLE_VALUE) {
         if (GetLastError() != ERROR_FILE_NOT_FOUND) {
-            bn_printLastWindowsError("removeAll");
+            bn_printLastWindowsError("remove");
             ok = false;
         }
     } else {
@@ -2433,7 +2442,7 @@ b8 bn_removeAll(String path) {
                 ok = false;
                 continue;
             }
-            if (!bn_removeAll(strLit(child))) {
+            if (!bn_remove((String){child, (isize)m}, true)) {
                 ok = false;
             }
         } while (FindNextFileA(find, &data));
@@ -2441,7 +2450,7 @@ b8 bn_removeAll(String path) {
     }
 
     if (!RemoveDirectoryA(path.ptr)) {
-        bn_printLastWindowsError("removeAll");
+        bn_printLastWindowsError("remove");
         ok = false;
     }
 #else
@@ -2486,7 +2495,7 @@ b8 bn_removeAll(String path) {
             ok = false;
             continue;
         }
-        if (!bn_removeAll(strLit(child))) {
+        if (!bn_remove((String){child, (isize)n}, true)) {
             ok = false;
         }
     }
@@ -2589,11 +2598,11 @@ b8 bn_copyFile(String dst, String src) {
     return ok;
 }
 
-b8 bn_copyDirAll(String dst, String src) {
+b8 bn_copyDir(String dst, String src, b8 recursive) {
 #if defined(BN_PLATFORM_WINDOWS)
     DWORD attrs = GetFileAttributesA(src.ptr);
     if (attrs == INVALID_FILE_ATTRIBUTES) {
-        bn_printLastWindowsError("copyDirAll");
+        bn_printLastWindowsError("copyDir");
         return false;
     }
 
@@ -2601,7 +2610,7 @@ b8 bn_copyDirAll(String dst, String src) {
         return bn_copyFile(dst, src);
     }
 
-    if (!bn_mkdirIfNotExists(dst.ptr)) {
+    if (!bn_mkdir(dst, true)) {
         return false;
     }
 
@@ -2617,7 +2626,7 @@ b8 bn_copyDirAll(String dst, String src) {
     HANDLE find = FindFirstFileA(pattern, &data);
     if (find == INVALID_HANDLE_VALUE) {
         if (GetLastError() != ERROR_FILE_NOT_FOUND) {
-            bn_printLastWindowsError("copyDirAll");
+            bn_printLastWindowsError("copyDir");
             ok = false;
         }
     } else {
@@ -2633,7 +2642,7 @@ b8 bn_copyDirAll(String dst, String src) {
                 child_dst, sizeof(child_dst), "%s\\%s", dst.ptr, data.cFileName
             );
             i32 k = snprintf(
-                child_src, sizeof(child_src), "%s\\%s", src, data.cFileName
+                child_src, sizeof(child_src), "%s\\%s", src.ptr, data.cFileName
             );
             if (m < 0 || (usize)m >= sizeof(child_dst) || k < 0 ||
                 (usize)k >= sizeof(child_src)) {
@@ -2641,7 +2650,21 @@ b8 bn_copyDirAll(String dst, String src) {
                 ok = false;
                 continue;
             }
-            if (!bn_copyDirAll(strLit(child_dst), strLit(child_src))) {
+
+            if (data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+                if (!recursive) {
+                    continue;
+                }
+                if (!bn_copyDir(
+                        (String){child_dst, (isize)m},
+                        (String){child_src, (isize)k}, true
+                    )) {
+                    ok = false;
+                }
+            } else if (!bn_copyFile(
+                           (String){child_dst, (isize)m},
+                           (String){child_src, (isize)k}
+                       )) {
                 ok = false;
             }
         } while (FindNextFileA(find, &data));
@@ -2658,7 +2681,7 @@ b8 bn_copyDirAll(String dst, String src) {
         return bn_copyFile(dst, src);
     }
 
-    if (!bn_mkdirIfNotExists(strLit(dst.ptr))) {
+    if (!bn_mkdir(dst, true)) {
         return false;
     }
 
@@ -2692,7 +2715,30 @@ b8 bn_copyDirAll(String dst, String src) {
             ok = false;
             continue;
         }
-        if (!bn_copyDirAll(strLit(child_dst), strLit(child_src))) {
+
+        b8 is_dir;
+        if (entry->d_type != DT_UNKNOWN) {
+            is_dir = entry->d_type == DT_DIR;
+        } else {
+            struct stat child_info;
+            is_dir = stat(child_src, &child_info) == 0 &&
+                     S_ISDIR(child_info.st_mode);
+        }
+
+        if (is_dir) {
+            if (!recursive) {
+                continue;
+            }
+            if (!bn_copyDir(
+                    (String){child_dst, (isize)m},
+                    (String){child_src, (isize)n}, true
+                )) {
+                ok = false;
+            }
+        } else if (!bn_copyFile(
+                       (String){child_dst, (isize)m},
+                       (String){child_src, (isize)n}
+                   )) {
             ok = false;
         }
     }
