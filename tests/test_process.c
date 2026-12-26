@@ -57,7 +57,6 @@ static void testProcessStartWait(BN_Allocator* alloc) {
         bn_check(memcmp(buf, "hello bn", 8) == 0);
         bn_fileClose(f);
     }
-    remove("bn_test_dir/bn_proc_out.txt");
 }
 
 static void testProcessExitCode(BN_Allocator* alloc) {
@@ -81,7 +80,6 @@ static void testProcessExitCode(BN_Allocator* alloc) {
     if (desc.std_out != NULL) {
         fclose(desc.std_out);
     }
-    remove("bn_test_dir/bn_proc_null.txt");
 }
 
 static void testProcessMissing(BN_Allocator* alloc) {
@@ -107,7 +105,6 @@ static void testProcessMissing(BN_Allocator* alloc) {
     if (desc.std_out != NULL) {
         fclose(desc.std_out);
     }
-    remove("bn_test_dir/bn_proc_null.txt");
 }
 
 static void testProcessWorkingDir(BN_Allocator* alloc) {
@@ -146,7 +143,6 @@ static void testProcessWorkingDir(BN_Allocator* alloc) {
         bn_check(strstr(buf, "bn_test_dir") != NULL);
         bn_fileClose(f);
     }
-    remove("bn_test_dir/bn_proc_dir.txt");
 }
 
 static void testRunCmd(BN_Allocator* alloc) {
@@ -168,4 +164,6 @@ void bn_testProcess(void) {
     testProcessWorkingDir(&alloc);
     testRunCmd(&alloc);
     bn_destroyAllocator(&alloc);
+
+    bn_check(bn_removeAll(strLit("bn_test_dir")) == true);
 }

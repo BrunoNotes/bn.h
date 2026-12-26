@@ -123,6 +123,7 @@ extern "C" {
     #include <io.h>
     #include <direct.h>
 #else
+    #include <dirent.h>
     #include <sys/mman.h>
     #include <sys/stat.h>
     #include <sys/wait.h>
@@ -908,6 +909,9 @@ typedef enum {
 
 FILE* bn_fileOpen(String path, BN_FileMode mode);
 void bn_fileClose(FILE* file);
+
+b8 bn_remove(String path);
+b8 bn_removeAll(String path);
 
 String* bn_strAlloc(const char* ptr, usize length, BN_Allocator* alloc);
 String* bn_strClone(String src, BN_Allocator* alloc);
@@ -2318,6 +2322,145 @@ FILE* bn_fileOpen(String path, BN_FileMode mode) {
 
 void bn_fileClose(FILE* file) {
     fclose(file);
+}
+
+b8 bn_remove(String path) {
+    if (remove(path.ptr) != 0) {
+        bn_logErrorf("Error removing %s", path.ptr);
+        return false;
+    }
+    return true;
+}
+
+// clang-format off
+#if !defined(BN_MAX_PATH)
+    #define BN_MAX_PATH 4096
+#endif
+// clang-format on
+
+#if defined(BN_PLATFORM_WINDOWS)
+static b8 bn__removeAll(const char* path) {
+    DWORD attrs = GetFileAttributesA(path);
+    if (attrs == INVALID_FILE_ATTRIBUTES) {
+        DWORD last_error = GetLastError();
+        if (last_error == ERROR_FILE_NOT_FOUND ||
+            last_error == ERROR_PATH_NOT_FOUND) {
+            return true;
+        }
+        bn_printLastWindowsError("removeAll");
+        return false;
+    }
+
+    if (!(attrs & FILE_ATTRIBUTE_DIRECTORY)) {
+        if (attrs & FILE_ATTRIBUTE_READONLY) {
+            SetFileAttributesA(path, FILE_ATTRIBUTE_NORMAL);
+        }
+        if (!DeleteFileA(path)) {
+            bn_printLastWindowsError("removeAll");
+            return false;
+        }
+        return true;
+    }
+
+    char pattern[BN_MAX_PATH];
+    i32 n = snprintf(pattern, sizeof(pattern), "%s\\*", path);
+    if (n < 0 || (usize)n >= sizeof(pattern)) {
+        bn_logErrorf("Path too long: %s", path);
+        return false;
+    }
+
+    b8 ok = true;
+    WIN32_FIND_DATAA data;
+    HANDLE find = FindFirstFileA(pattern, &data);
+    if (find == INVALID_HANDLE_VALUE) {
+        if (GetLastError() != ERROR_FILE_NOT_FOUND) {
+            bn_printLastWindowsError("removeAll");
+            ok = false;
+        }
+    } else {
+        do {
+            if (strcmp(data.cFileName, ".") == 0 ||
+                strcmp(data.cFileName, "..") == 0) {
+                continue;
+            }
+
+            char child[BN_MAX_PATH];
+            i32 m =
+                snprintf(child, sizeof(child), "%s\\%s", path, data.cFileName);
+            if (m < 0 || (usize)m >= sizeof(child)) {
+                bn_logErrorf("Path too long: %s\\%s", path, data.cFileName);
+                ok = false;
+                continue;
+            }
+            if (!bn__removeAll(child)) {
+                ok = false;
+            }
+        } while (FindNextFileA(find, &data));
+        FindClose(find);
+    }
+
+    if (!RemoveDirectoryA(path)) {
+        bn_printLastWindowsError("removeAll");
+        ok = false;
+    }
+    return ok;
+}
+#else
+static b8 bn__removeAll(const char* path) {
+    struct stat info;
+    if (lstat(path, &info) != 0) {
+        if (errno == ENOENT) {
+            return true;
+        }
+        bn_logErrorf("Error accessing %s: %s", path, strerror(errno));
+        return false;
+    }
+
+    if (!S_ISDIR(info.st_mode)) {
+        if (unlink(path) != 0 && errno != ENOENT) {
+            bn_logErrorf("Error removing %s: %s", path, strerror(errno));
+            return false;
+        }
+        return true;
+    }
+
+    DIR* dir = opendir(path);
+    if (dir == NULL) {
+        bn_logErrorf("Error opening directory %s: %s", path, strerror(errno));
+        return false;
+    }
+
+    b8 ok = true;
+    struct dirent* entry;
+    while ((entry = readdir(dir)) != NULL) {
+        if (strcmp(entry->d_name, ".") == 0 ||
+            strcmp(entry->d_name, "..") == 0) {
+            continue;
+        }
+
+        char child[BN_MAX_PATH];
+        i32 n = snprintf(child, sizeof(child), "%s/%s", path, entry->d_name);
+        if (n < 0 || (usize)n >= sizeof(child)) {
+            bn_logErrorf("Path too long: %s/%s", path, entry->d_name);
+            ok = false;
+            continue;
+        }
+        if (!bn__removeAll(child)) {
+            ok = false;
+        }
+    }
+    closedir(dir);
+
+    if (rmdir(path) != 0 && errno != ENOENT) {
+        bn_logErrorf("Error removing directory %s: %s", path, strerror(errno));
+        ok = false;
+    }
+    return ok;
+}
+#endif
+
+b8 bn_removeAll(String path) {
+    return bn__removeAll(path.ptr);
 }
 
 String* bn_strAlloc(const char* ptr, usize length, BN_Allocator* alloc) {

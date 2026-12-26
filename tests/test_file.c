@@ -66,7 +66,48 @@ static void testFileIo(void) {
     remove("bn_test_dir");
 }
 
+static void testRemove(void) {
+    String dir = strLit("bn_test_dir");
+    bn_check(bn_mkdirIfNotExists(dir) == true);
+
+    String path = strLit("bn_test_dir/bn_remove.txt");
+    FILE* f = bn_fileOpen(path, BN_FileMode_Write);
+    bn_check(f != NULL);
+    if (f != NULL) {
+        bn_fileClose(f);
+    }
+
+    bn_check(bn_remove(path) == true);
+    bn_check(bn_remove(path) == false);
+    bn_check(bn_remove(dir) == true);
+}
+
+static void testRemoveAll(void) {
+    String dir = strLit("bn_test_dir");
+    String root = strLit("bn_test_dir/bn_remove_all");
+    String deep = strLit("bn_test_dir/bn_remove_all/deep");
+    String file = strLit("bn_test_dir/bn_remove_all/deep/file.txt");
+
+    bn_check(bn_mkdirIfNotExists(dir) == true);
+    bn_check(bn_mkdirIfNotExists(root) == true);
+    bn_check(bn_mkdirIfNotExists(deep) == true);
+
+    FILE* f = bn_fileOpen(file, BN_FileMode_Write);
+    bn_check(f != NULL);
+    if (f != NULL) {
+        fputs("gone", f);
+        bn_fileClose(f);
+    }
+
+    bn_check(bn_removeAll(root) == true);
+    bn_check(bn_mkdirIfNotExists(deep) == false);
+    bn_check(bn_removeAll(root) == true);
+    bn_check(bn_removeAll(dir) == true);
+}
+
 void bn_testFile(void) {
     testMkdir();
     testFileIo();
+    testRemove();
+    testRemoveAll();
 }
