@@ -31,6 +31,7 @@ int main(void) {
     runSuite("hash", bn_testHash);
     runSuite("math", bn_testMath);
     runSuite("file", bn_testFile);
+    runSuite("process", bn_testProcess);
 
     if (bn_testFailures == 0) {
         bn_logInfof("all tests passed (%d checks)", bn_testChecks);

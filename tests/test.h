@@ -23,3 +23,4 @@ void bn_testArray(void);
 void bn_testHash(void);
 void bn_testMath(void);
 void bn_testFile(void);
+void bn_testProcess(void);

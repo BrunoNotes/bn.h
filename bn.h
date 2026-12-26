@@ -125,6 +125,7 @@ extern "C" {
 #else
     #include <sys/mman.h>
     #include <sys/stat.h>
+    #include <sys/wait.h>
     #include <unistd.h>
 #endif
 
@@ -910,6 +911,58 @@ void bn_fileClose(FILE* file);
 
 String* bn_strAlloc(const char* ptr, usize length, BN_Allocator* alloc);
 String* bn_strClone(String src, BN_Allocator* alloc);
+
+#if 0 // Example
+void process_example(BN_Allocator* arena) {
+    // runCmd equivalent: logs the command, inherits stdout/stderr
+    bn_runCmd(strLit("sudo dnf install -y stow"), arena);
+
+    String ls[] = {strLit("ls"), strLit("-la")};
+    BN_ProcessDesc desc = {0};
+    desc.command = ls;
+    desc.command_length = bn_staticArrayLength(ls);
+    desc.std_out = fopen("out.txt", "w");
+
+    BN_Process process = {0};
+    if (bn_processStart(&desc, &process, arena)) {
+        BN_ProcessState state = bn_processWait(&process);
+        if (!state.success) {
+            bn_logErrorf("exited with %d", state.exit_code);
+        }
+        if (desc.std_out != NULL) {
+            fclose(desc.std_out);
+        }
+    }
+}
+#endif
+
+// based on odin os implamentation
+typedef struct {
+    String* command;
+    isize command_length;
+    FILE *std_in, *std_out, *std_err;
+    String working_dir;
+} BN_ProcessDesc;
+
+typedef struct {
+    i32 exit_code;
+    b8 success, signaled;
+} BN_ProcessState;
+
+typedef struct {
+#if defined(BN_PLATFORM_WINDOWS)
+    void* handle; // HANDLE
+#else
+    i32 pid;
+#endif
+    b8 running;
+} BN_Process;
+
+b8 bn_processStart(
+    const BN_ProcessDesc* desc, BN_Process* process, BN_Allocator* alloc
+);
+BN_ProcessState bn_processWait(BN_Process* process);
+void bn_runCmd(String cmd, BN_Allocator* alloc);
 
 // clang-format off
 #if !defined(BN_ARCH_64_BIT)
@@ -2283,6 +2336,316 @@ String* bn_strAlloc(const char* ptr, usize length, BN_Allocator* alloc) {
 
 String* bn_strClone(String src, BN_Allocator* alloc) {
     return bn_strAlloc(src.ptr, src.length, alloc);
+}
+
+#if !defined(BN_PLATFORM_WINDOWS)
+static char** bn__buildArgv(const BN_ProcessDesc* desc, BN_Allocator* alloc) {
+    char** argv = (char**)bn_allocatorPush(
+        (BN_AllocatorParams){
+            .size = (usize)(desc->command_length + 1) * sizeof(char*),
+            .non_zero = false,
+        },
+        alloc
+    );
+    if (argv == NULL) {
+        return NULL;
+    }
+
+    for (isize i = 0; i < desc->command_length; i++) {
+        String* arg =
+            bn_strAlloc(desc->command[i].ptr, desc->command[i].length, alloc);
+        assert(arg != NULL);
+        argv[i] = arg->ptr;
+    }
+    argv[desc->command_length] = NULL;
+    return argv;
+}
+#endif
+
+b8 bn_processStart(
+    const BN_ProcessDesc* desc, BN_Process* process, BN_Allocator* alloc
+) {
+    *process = (BN_Process){0};
+
+    if (desc->command == NULL || desc->command_length <= 0) {
+        bn_logError("process_start: empty command");
+        return false;
+    }
+
+#if defined(BN_PLATFORM_WINDOWS)
+    BN_stringBuilder command_line = NULL;
+    for (isize i = 0; i < desc->command_length; i++) {
+        if (i > 0) {
+            bn_stringBuilderAppendf(&command_line, alloc, " ");
+        }
+
+        // MSVC argv quoting rules: backslashes preceding a quote double up
+        usize backslashes = 0;
+        b8 needs_quotes = false;
+        for (isize j = 0; j < desc->command[i].length; j++) {
+            char c = desc->command[i].ptr[j];
+            if (c == ' ' || c == '\t' || c == '"' || c == '\\') {
+                needs_quotes = true;
+                break;
+            }
+        }
+
+        if (!needs_quotes) {
+            bn_stringBuilderAppendf(
+                &command_line, alloc, "%.*s", strFmt(desc->command[i])
+            );
+            continue;
+        }
+
+        bn_stringBuilderAppendf(&command_line, alloc, "\"");
+        for (isize j = 0; j < desc->command[i].length; j++) {
+            char c = desc->command[i].ptr[j];
+            if (c == '\\') {
+                backslashes++;
+                continue;
+            }
+            if (c == '"') {
+                for (usize k = 0; k < backslashes * 2 + 1; k++) {
+                    bn_stringBuilderAppendf(&command_line, alloc, "\\");
+                }
+                backslashes = 0;
+            } else {
+                for (usize k = 0; k < backslashes; k++) {
+                    bn_stringBuilderAppendf(&command_line, alloc, "\\");
+                }
+                backslashes = 0;
+            }
+            bn_stringBuilderAppendf(&command_line, alloc, "%c", c);
+        }
+        for (usize k = 0; k < backslashes * 2; k++) {
+            bn_stringBuilderAppendf(&command_line, alloc, "\\");
+        }
+        bn_stringBuilderAppendf(&command_line, alloc, "\"");
+    }
+
+    STARTUPINFOA startup_info = {0};
+    startup_info.cb = sizeof(startup_info);
+    PROCESS_INFORMATION process_information = {0};
+
+    if (desc->std_in != NULL || desc->std_out != NULL ||
+        desc->std_err != NULL) {
+        startup_info.dwFlags = STARTF_USESTDHANDLES;
+        startup_info.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+        startup_info.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+        startup_info.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+        if (desc->std_in != NULL) {
+            startup_info.hStdInput =
+                (void*)_get_osfhandle(_fileno(desc->std_in));
+        }
+        if (desc->std_out != NULL) {
+            startup_info.hStdOutput =
+                (void*)_get_osfhandle(_fileno(desc->std_out));
+        }
+        if (desc->std_err != NULL) {
+            startup_info.hStdError =
+                (void*)_get_osfhandle(_fileno(desc->std_err));
+        }
+    }
+
+    char* working_dir = NULL;
+    if (desc->working_dir.ptr != NULL && desc->working_dir.length > 0) {
+        String* dir =
+            bn_strAlloc(desc->working_dir.ptr, desc->working_dir.length, alloc);
+        assert(dir != NULL);
+        working_dir = dir->ptr;
+    }
+
+    String line = bn_stringBuilderToString(&command_line);
+    b8 started = CreateProcessA(
+        NULL, line.ptr, NULL, NULL, TRUE, 0, NULL, working_dir, &startup_info,
+        &process_information
+    );
+    bn_arrayFree(command_line);
+
+    if (!started) {
+        bn_printLastWindowsError("process_start");
+        return false;
+    }
+
+    CloseHandle(process_information.hThread);
+    process->handle = process_information.hProcess;
+    process->running = true;
+    return true;
+#else
+    char** argv = bn__buildArgv(desc, alloc);
+    if (argv == NULL) {
+        bn_logError("process_start: out of memory");
+        return false;
+    }
+
+    char* working_dir = NULL;
+    if (desc->working_dir.ptr != NULL && desc->working_dir.length > 0) {
+        String* dir =
+            bn_strAlloc(desc->working_dir.ptr, desc->working_dir.length, alloc);
+        assert(dir != NULL);
+        working_dir = dir->ptr;
+    }
+
+    pid_t pid = fork();
+    if (pid < 0) {
+        bn_logErrorf("process_start: fork failed: %s", strerror(errno));
+        return false;
+    }
+
+    if (pid == 0) {
+        if (working_dir != NULL) {
+            if (chdir(working_dir) != 0) {
+                _exit(127);
+            }
+        }
+        if (desc->std_in != NULL &&
+            dup2(fileno(desc->std_in), STDIN_FILENO) < 0) {
+            _exit(127);
+        }
+        if (desc->std_out != NULL &&
+            dup2(fileno(desc->std_out), STDOUT_FILENO) < 0) {
+            _exit(127);
+        }
+        if (desc->std_err != NULL &&
+            dup2(fileno(desc->std_err), STDERR_FILENO) < 0) {
+            _exit(127);
+        }
+
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+
+    process->pid = (i32)pid;
+    process->running = true;
+    return true;
+#endif
+}
+
+BN_ProcessState bn_processWait(BN_Process* process) {
+    BN_ProcessState state = {0};
+
+    if (!process->running) {
+        bn_logError("process_wait: process is not running");
+        return state;
+    }
+
+#if defined(BN_PLATFORM_WINDOWS)
+    DWORD wait_result = WaitForSingleObject(process->handle, INFINITE);
+    if (wait_result != WAIT_OBJECT_0) {
+        bn_printLastWindowsError("process_wait");
+        CloseHandle(process->handle);
+        process->handle = NULL;
+        process->running = false;
+        return state;
+    }
+
+    DWORD exit_code = 0;
+    if (!GetExitCodeProcess(process->handle, &exit_code)) {
+        bn_printLastWindowsError("process_wait");
+    }
+    state.exit_code = (i32)exit_code;
+
+    CloseHandle(process->handle);
+    process->handle = NULL;
+#else
+    i32 status = 0;
+    pid_t result = waitpid((pid_t)process->pid, &status, 0);
+    if (result < 0) {
+        bn_logErrorf("process_wait: waitpid failed: %s", strerror(errno));
+        process->running = false;
+        return state;
+    }
+
+    if (WIFEXITED(status)) {
+        state.exit_code = WEXITSTATUS(status);
+    } else if (WIFSIGNALED(status)) {
+        state.signaled = true;
+        state.exit_code = WTERMSIG(status);
+    }
+#endif
+
+    process->running = false;
+    state.success = !state.signaled && state.exit_code == 0;
+    return state;
+}
+
+static String*
+bn__splitCmd(String cmd, isize* cmd_length, BN_Allocator* alloc) {
+    *cmd_length = 0;
+
+    isize capacity = 1;
+    for (isize i = 0; i < cmd.length; i++) {
+        if (bn_charIsSpace(cmd.ptr[i])) {
+            capacity++;
+        }
+    }
+
+    String* args = bn_allocPushArray(alloc, String, capacity);
+    assert(args != NULL);
+
+    isize i = 0;
+    while (i < cmd.length) {
+        while (i < cmd.length && bn_charIsSpace(cmd.ptr[i])) {
+            i++;
+        }
+        if (i >= cmd.length) {
+            break;
+        }
+
+        isize start = i;
+        b8 quoted = false;
+        while (i < cmd.length) {
+            char c = cmd.ptr[i];
+            if (c == '"') {
+                quoted = true;
+            } else if (!quoted && bn_charIsSpace(c)) {
+                break;
+            }
+            i++;
+        }
+
+        if (!quoted) {
+            args[(*cmd_length)++] = (String){cmd.ptr + start, i - start};
+        } else {
+            char* arg = bn_allocPushArrayNZ(alloc, char, i - start + 1);
+            assert(arg != NULL);
+            isize n = 0;
+            b8 in_quotes = false;
+            for (isize j = start; j < i; j++) {
+                if (cmd.ptr[j] == '"') {
+                    in_quotes = !in_quotes;
+                    continue;
+                }
+                arg[n++] = cmd.ptr[j];
+            }
+            arg[n] = '\0';
+            args[(*cmd_length)++] = (String){arg, n};
+        }
+    }
+
+    return args;
+}
+
+void bn_runCmd(String cmd, BN_Allocator* alloc) {
+    bn_logInfof("runCmd: %.*s", strFmt(cmd));
+
+    isize cmds_length = 0;
+    String* cmds = bn__splitCmd(cmd, &cmds_length, alloc);
+
+    BN_ProcessDesc desc = {0};
+    desc.command = cmds;
+    desc.command_length = cmds_length;
+
+    BN_Process process = {0};
+    if (!bn_processStart(&desc, &process, alloc)) {
+        bn_logErrorf("%.*s: %s", strFmt(cmd), "failed to start");
+        return;
+    }
+
+    BN_ProcessState state = bn_processWait(&process);
+    if (!state.success) {
+        bn_logErrorf("%.*s: exited with %d", strFmt(cmd), state.exit_code);
+    }
 }
 
 #endif
