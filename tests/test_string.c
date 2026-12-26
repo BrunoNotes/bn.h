@@ -111,9 +111,38 @@ static void testStringBuilder(void) {
     bn_destroyAllocator(&alloc);
 }
 
+static void testStrSplit(void) {
+    BN_Allocator alloc = bn_initAllocator((BN_AllocatorInitParams){
+        .type = BN_AllocatorType_ArenaGrowing,
+        .reserve_size = mib(1),
+        .commit_size = kib(4),
+    });
+
+    bn_array(String) parts = bn_strSplit(strLit("a,b,c"), ',', &alloc);
+    bn_check(bn_arrayLength(parts) == 3);
+    bn_check(parts[0].length == 1 && parts[0].ptr[0] == 'a');
+    bn_check(parts[1].length == 1 && parts[1].ptr[0] == 'b');
+    bn_check(parts[2].length == 1 && parts[2].ptr[0] == 'c');
+
+    parts = bn_strSplit(strLit("a,,b"), ',', &alloc);
+    bn_check(bn_arrayLength(parts) == 3);
+    bn_check(parts[1].length == 0);
+
+    parts = bn_strSplit(strLit("solo"), ',', &alloc);
+    bn_check(bn_arrayLength(parts) == 1);
+    bn_check(parts[0].length == 4);
+    bn_check(parts[0].ptr == strLit("solo").ptr);
+
+    bn_arrayFree(parts);
+    bn_check(parts == NULL);
+
+    bn_destroyAllocator(&alloc);
+}
+
 void bn_testString(void) {
     testStrLit();
     testStrCase();
     testStrAlloc();
+    testStrSplit();
     testStringBuilder();
 }

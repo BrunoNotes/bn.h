@@ -921,6 +921,20 @@ String* bn_strAlloc(const char* ptr, usize length, BN_Allocator* alloc);
 String* bn_strClone(String src, BN_Allocator* alloc);
 
 #if 0 // Example
+void str_split_example(BN_Allocator* arena) {
+    bn_array(String) parts = bn_strSplit(strLit("a,b,c"), ',', arena);
+
+    assert(bn_arrayLength(parts) == 3);
+    bn_logInfof("%.*s", strFmt(parts[1])); // "b"
+
+    bn_arrayFree(parts);
+}
+#endif
+
+// returns slices into str (not NUL-terminated), empty segments preserved
+bn_array(String) bn_strSplit(String str, char sep, BN_Allocator* alloc);
+
+#if 0 // Example
 void process_example(BN_Allocator* arena) {
     // runCmd equivalent: logs the command, inherits stdout/stderr
     bn_runCmd(strLit("sudo dnf install -y stow"), arena);
@@ -1039,6 +1053,28 @@ String bn_strToUpperBuf(String src, char* buf, isize cap) {
         buf[i] = bn_charToUpper(src.ptr[i]);
     buf[n] = '\0';
     return (String){buf, n};
+}
+
+bn_array(String) bn_strSplit(String str, char sep, BN_Allocator* alloc) {
+    isize count = 1;
+    for (isize i = 0; i < str.length; i++) {
+        if (str.ptr[i] == sep) {
+            count++;
+        }
+    }
+
+    bn_array(String) parts = NULL;
+    bn_arrayInitReserve(parts, alloc, (usize)count);
+
+    isize start = 0;
+    for (isize i = 0; i <= str.length; i++) {
+        if (i == str.length || str.ptr[i] == sep) {
+            bn_arrayAppend(parts, ((String){str.ptr + start, i - start}));
+            start = i + 1;
+        }
+    }
+
+    return parts;
 }
 
 // clang-format off
@@ -2996,58 +3032,60 @@ BN_ProcessState bn_processWait(BN_Process* process) {
     return state;
 }
 
-static String*
-bn__splitCmd(String cmd, isize* cmd_length, BN_Allocator* alloc) {
-    *cmd_length = 0;
+static bn_array(String) bn__splitCmd(String cmd, BN_Allocator* alloc) {
+    bn_array(String) tokens = bn_strSplit(cmd, ' ', alloc);
+    isize token_count = bn_arrayLength(tokens);
 
-    isize capacity = 1;
-    for (isize i = 0; i < cmd.length; i++) {
-        if (bn_charIsSpace(cmd.ptr[i])) {
-            capacity++;
-        }
-    }
+    bn_array(String) args = NULL;
+    bn_arrayInitReserve(args, alloc, (usize)token_count);
 
-    String* args = bn_allocPushArray(alloc, String, capacity);
-    assert(args != NULL);
-
-    isize i = 0;
-    while (i < cmd.length) {
-        while (i < cmd.length && bn_charIsSpace(cmd.ptr[i])) {
-            i++;
-        }
-        if (i >= cmd.length) {
-            break;
+    for (isize i = 0; i < token_count; i++) {
+        if (tokens[i].length == 0) {
+            continue;
         }
 
-        isize start = i;
-        b8 quoted = false;
-        while (i < cmd.length) {
-            char c = cmd.ptr[i];
-            if (c == '"') {
-                quoted = true;
-            } else if (!quoted && bn_charIsSpace(c)) {
+        isize quotes = 0;
+        isize end = i;
+        while (end < token_count) {
+            for (isize j = 0; j < tokens[end].length; j++) {
+                if (tokens[end].ptr[j] == '"') {
+                    quotes++;
+                }
+            }
+            if (quotes % 2 == 0) {
                 break;
             }
-            i++;
+            end++;
         }
 
-        if (!quoted) {
-            args[(*cmd_length)++] = (String){cmd.ptr + start, i - start};
-        } else {
-            char* arg = bn_allocPushArrayNZ(alloc, char, i - start + 1);
-            assert(arg != NULL);
-            isize n = 0;
-            b8 in_quotes = false;
-            for (isize j = start; j < i; j++) {
-                if (cmd.ptr[j] == '"') {
-                    in_quotes = !in_quotes;
-                    continue;
-                }
-                arg[n++] = cmd.ptr[j];
-            }
-            arg[n] = '\0';
-            args[(*cmd_length)++] = (String){arg, n};
+        if (end == i && quotes == 0) {
+            bn_arrayAppend(args, tokens[i]);
+            continue;
         }
+
+        isize cap = end - i;
+        for (isize k = i; k <= end && k < token_count; k++) {
+            cap += tokens[k].length;
+        }
+        char* arg = bn_allocPushArrayNZ(alloc, char, cap + 1);
+        assert(arg != NULL);
+
+        isize len = 0;
+        for (isize k = i; k <= end && k < token_count; k++) {
+            if (k > i) {
+                arg[len++] = ' ';
+            }
+            for (isize j = 0; j < tokens[k].length; j++) {
+                if (tokens[k].ptr[j] != '"') {
+                    arg[len++] = tokens[k].ptr[j];
+                }
+            }
+        }
+        arg[len] = '\0';
+        String joined = {arg, len};
+        bn_arrayAppend(args, joined);
+
+        i = end;
     }
 
     return args;
@@ -3056,12 +3094,11 @@ bn__splitCmd(String cmd, isize* cmd_length, BN_Allocator* alloc) {
 void bn_runCmd(String cmd, BN_Allocator* alloc) {
     bn_logInfof("runCmd: %.*s", strFmt(cmd));
 
-    isize cmds_length = 0;
-    String* cmds = bn__splitCmd(cmd, &cmds_length, alloc);
+    bn_array(String) cmds = bn__splitCmd(cmd, alloc);
 
     BN_ProcessDesc desc = {0};
     desc.command = cmds;
-    desc.command_length = cmds_length;
+    desc.command_length = bn_arrayLength(cmds);
 
     BN_Process process = {0};
     if (!bn_processStart(&desc, &process, alloc)) {

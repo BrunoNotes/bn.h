@@ -155,7 +155,7 @@ static void testRunCmd(BN_Allocator* alloc) {
 }
 
 void bn_testProcess(void) {
-    bn_check(bn_mkdirIfNotExists(strLit("bn_test_dir")) == true);
+    bn_check(bn_mkdir(strLit("bn_test_dir"), false) == true);
 
     BN_Allocator alloc = makeAlloc();
     testProcessStartWait(&alloc);
@@ -165,5 +165,5 @@ void bn_testProcess(void) {
     testRunCmd(&alloc);
     bn_destroyAllocator(&alloc);
 
-    bn_check(bn_removeAll(strLit("bn_test_dir")) == true);
+    bn_check(bn_remove(strLit("bn_test_dir"), true) == true);
 }
