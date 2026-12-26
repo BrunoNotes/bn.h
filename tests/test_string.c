@@ -14,7 +14,19 @@ static void testStrLit(void) {
     char out[16] = {0};
     i32 n = snprintf(out, sizeof(out), "%.*s!", (i32)fmt.length, fmt.ptr);
     bn_check(n == 7);
-    bn_check(strcmp(out, "format!") == 0);
+    bn_check(bn_strCmp((String){out, (isize)strlen(out)}, strLit("format!")));
+}
+
+static void testStrCmp(void) {
+    bn_check(bn_strCmp(strLit("abc"), strLit("abc")));
+    bn_check(!bn_strCmp(strLit("abc"), strLit("abd")));
+    bn_check(!bn_strCmp(strLit("abc"), strLit("ab")));
+    bn_check(!bn_strCmp(strLit("abc"), strLit("abcd")));
+    bn_check(bn_strCmp(strLit(""), strLit("")));
+
+    char buf[] = "abcde";
+    String sliced = {buf, 3};
+    bn_check(bn_strCmp(sliced, strLit("abc")));
 }
 
 static void testStrCase(void) {
@@ -23,20 +35,20 @@ static void testStrCase(void) {
 
     bn_strToLower(&s);
     bn_check(s.length == 14);
-    bn_check(strcmp(buf, "hello world 42") == 0);
+    bn_check(bn_strCmp(s, strLit("hello world 42")));
 
     bn_strToUpper(&s);
-    bn_check(strcmp(buf, "HELLO WORLD 42") == 0);
+    bn_check(bn_strCmp(s, strLit("HELLO WORLD 42")));
 
     char dst[8] = {0};
     String out = bn_strToLowerBuf(strLit("LowerMe"), dst, sizeof(dst));
     bn_check(out.length == 7);
     bn_check(out.ptr == dst);
-    bn_check(strcmp(dst, "lowerme") == 0);
+    bn_check(bn_strCmp(out, strLit("lowerme")));
 
     out = bn_strToUpperBuf(strLit("abc"), dst, 2);
     bn_check(out.length == 1);
-    bn_check(strcmp(dst, "A") == 0);
+    bn_check(bn_strCmp(out, strLit("A")));
 }
 
 static void testStrAlloc(void) {
@@ -141,6 +153,7 @@ static void testStrSplit(void) {
 
 void bn_testString(void) {
     testStrLit();
+    testStrCmp();
     testStrCase();
     testStrAlloc();
     testStrSplit();

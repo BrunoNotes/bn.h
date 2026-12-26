@@ -81,16 +81,16 @@ static void testHashProperties(void) {
     );
 
     bn_check(
-        bn_murmur32_seed(data, sizeof(data), 0x9747b28c) ==
+        bn_murmur32Seed(data, sizeof(data), 0x9747b28c) ==
         bn_murmur32(data, sizeof(data))
     );
     bn_check(
-        bn_murmur64_seed(data, sizeof(data), 0x9747b28c) ==
+        bn_murmur64Seed(data, sizeof(data), 0x9747b28c) ==
         bn_murmur64(data, sizeof(data))
     );
     bn_check(
-        bn_murmur32_seed(data, sizeof(data), 0) !=
-        bn_murmur32_seed(data, sizeof(data), 1)
+        bn_murmur32Seed(data, sizeof(data), 0) !=
+        bn_murmur32Seed(data, sizeof(data), 1)
     );
 
     u64 crc_before = bn_crc64(data, sizeof(data));

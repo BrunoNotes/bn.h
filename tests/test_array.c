@@ -147,8 +147,8 @@ static void testArrayTypes(void) {
     }
     bn_check(bn_arrayLength(strs) == 100);
     bn_check(strs[99].length == 7);
-    bn_check(strcmp(strs[99].ptr, "item_99") == 0);
-    bn_check(strcmp(strs[0].ptr, "item_0") == 0);
+    bn_check(bn_strCmp(strs[99], strLit("item_99")));
+    bn_check(bn_strCmp(strs[0], strLit("item_0")));
     bn_arrayFree(strs);
 
     typedef struct {

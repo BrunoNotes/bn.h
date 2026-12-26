@@ -305,10 +305,7 @@ typedef struct {
         })
 #endif
 
-#if !defined(strClone)
-    #define strClone(src, alloc) bn_strClone((src), (alloc))
-#endif
-
+b8 bn_strCmp(String a, String b);
 void bn_strToLower(String* str);
 void bn_strToUpper(String* str);
 String bn_strToLowerBuf(String src, char* buf, isize cap);
@@ -526,7 +523,7 @@ typedef struct {
 } BN_Allocator;
 
 #if 0 // Example
-void allocator_example(void) {
+void allocatorExample(void) {
     BN_Allocator frame = bn_initAllocator((BN_AllocatorInitParams){
         .type = BN_AllocatorType_ArenaGrowing,
         .reserve_size = mib(4), // virtual only; pages commit lazily per chunk
@@ -603,7 +600,7 @@ void bn_allocatorFreeAll(BN_Allocator* alloc);
 // clang-format on
 
 #if 0 // Example
-void array_example(BN_Allocator* arena) {
+void arrayExample(BN_Allocator* arena) {
     bn_array(i32) items = NULL;
     bn_arrayInit(items, arena);
 
@@ -835,11 +832,11 @@ u64 bn_fnv64a(void const* data, usize len);
 u32 bn_murmur32(void const* data, usize len);
 u64 bn_murmur64(void const* data, usize len);
 
-u32 bn_murmur32_seed(void const* data, usize len, u32 seed);
-u64 bn_murmur64_seed(void const* data, usize len, u64 seed);
+u32 bn_murmur32Seed(void const* data, usize len, u32 seed);
+u64 bn_murmur64Seed(void const* data, usize len, u64 seed);
 
 #if 0 // Example
-void hash_table_example(BN_Allocator* arena) {
+void hashTableExample(BN_Allocator* arena) {
     BN_HashTable settings = bn_htInit();
     i32 width = 800, height = 600;
 
@@ -921,7 +918,7 @@ String* bn_strAlloc(const char* ptr, usize length, BN_Allocator* alloc);
 String* bn_strClone(String src, BN_Allocator* alloc);
 
 #if 0 // Example
-void str_split_example(BN_Allocator* arena) {
+void str_splitExample(BN_Allocator* arena) {
     bn_array(String) parts = bn_strSplit(strLit("a,b,c"), ',', arena);
 
     assert(bn_arrayLength(parts) == 3);
@@ -931,12 +928,10 @@ void str_split_example(BN_Allocator* arena) {
 }
 #endif
 
-// returns slices into str (not NUL-terminated), empty segments preserved
 bn_array(String) bn_strSplit(String str, char sep, BN_Allocator* alloc);
 
 #if 0 // Example
-void process_example(BN_Allocator* arena) {
-    // runCmd equivalent: logs the command, inherits stdout/stderr
+void processExample(BN_Allocator* arena) {
     bn_runCmd(strLit("sudo dnf install -y stow"), arena);
 
     String ls[] = {strLit("ls"), strLit("-la")};
@@ -1025,6 +1020,17 @@ b8 bn_charIsDigit(char c) {
     return false;
 }
 
+b8 bn_strCmp(String a, String b) {
+    if (a.length != b.length) {
+        return false;
+    }
+    // if a is empty, b is also empty
+    if (a.length == 0) {
+        return true;
+    }
+    return memcmp(a.ptr, b.ptr, (usize)a.length) == 0;
+}
+
 void bn_strToLower(String* str) {
     if (!str->ptr)
         return;
@@ -1080,8 +1086,8 @@ bn_array(String) bn_strSplit(String str, char sep, BN_Allocator* alloc) {
 // clang-format off
 #if !defined(BN_ANSI_ESC)
     #define BN_ANSI_ESC "\e"
-#endif
 // #define BN_ANSI_ESC "\x1b"
+#endif
 #if !defined(BN_ANSI_CSI)
     #define BN_ANSI_CSI BN_ANSI_ESC "["
 #endif
@@ -1455,7 +1461,6 @@ b8 bn_arenaTryExtend(
             return false;
         }
 #endif
-
         block->commit_pos = new_commit_pos;
     }
 
@@ -2034,14 +2039,14 @@ u64 bn_fnv64a(void const* data, usize len) {
 }
 
 u32 bn_murmur32(void const* data, usize len) {
-    return bn_murmur32_seed(data, len, 0x9747b28c);
+    return bn_murmur32Seed(data, len, 0x9747b28c);
 }
 
 u64 bn_murmur64(void const* data, usize len) {
-    return bn_murmur64_seed(data, len, 0x9747b28c);
+    return bn_murmur64Seed(data, len, 0x9747b28c);
 }
 
-u32 bn_murmur32_seed(void const* data, usize len, u32 seed) {
+u32 bn_murmur32Seed(void const* data, usize len, u32 seed) {
     u32 const c1 = 0xcc9e2d51;
     u32 const c2 = 0x1b873593;
     u32 const r1 = 15;
@@ -2091,7 +2096,7 @@ u32 bn_murmur32_seed(void const* data, usize len, u32 seed) {
     return hash;
 }
 
-u64 bn_murmur64_seed(void const* data, usize len, u64 seed) {
+u64 bn_murmur64Seed(void const* data, usize len, u64 seed) {
     u8 const* bytes = (u8 const*)data;
 
 #if defined(BN_ARCH_64_BIT)
@@ -2117,22 +2122,16 @@ u64 bn_murmur64_seed(void const* data, usize len, u64 seed) {
     switch (len & 7) {
     case 7:
         h ^= (u64)tail[6] << 48;
-        /* fallthrough */
     case 6:
         h ^= (u64)tail[5] << 40;
-        /* fallthrough */
     case 5:
         h ^= (u64)tail[4] << 32;
-        /* fallthrough */
     case 4:
         h ^= (u64)tail[3] << 24;
-        /* fallthrough */
     case 3:
         h ^= (u64)tail[2] << 16;
-        /* fallthrough */
     case 2:
         h ^= (u64)tail[1] << 8;
-        /* fallthrough */
     case 1:
         h ^= (u64)tail[0];
         h *= m;
@@ -2464,8 +2463,8 @@ b8 bn_remove(String path, b8 recursive) {
         }
     } else {
         do {
-            if (strcmp(data.cFileName, ".") == 0 ||
-                strcmp(data.cFileName, "..") == 0) {
+            String name = {data.cFileName, (isize)strlen(data.cFileName)};
+            if (bn_strCmp(name, strLit(".")) || bn_strCmp(name, strLit(".."))) {
                 continue;
             }
 
@@ -2518,8 +2517,8 @@ b8 bn_remove(String path, b8 recursive) {
     b8 ok = true;
     struct dirent* entry;
     while ((entry = readdir(dir)) != NULL) {
-        if (strcmp(entry->d_name, ".") == 0 ||
-            strcmp(entry->d_name, "..") == 0) {
+        String name = {entry->d_name, (isize)strlen(entry->d_name)};
+        if (bn_strCmp(name, strLit(".")) || bn_strCmp(name, strLit(".."))) {
             continue;
         }
 
@@ -2667,8 +2666,8 @@ b8 bn_copyDir(String dst, String src, b8 recursive) {
         }
     } else {
         do {
-            if (strcmp(data.cFileName, ".") == 0 ||
-                strcmp(data.cFileName, "..") == 0) {
+            String name = {data.cFileName, (isize)strlen(data.cFileName)};
+            if (bn_strCmp(name, strLit(".")) || bn_strCmp(name, strLit(".."))) {
                 continue;
             }
 
@@ -2732,8 +2731,8 @@ b8 bn_copyDir(String dst, String src, b8 recursive) {
     b8 ok = true;
     struct dirent* entry;
     while ((entry = readdir(dir)) != NULL) {
-        if (strcmp(entry->d_name, ".") == 0 ||
-            strcmp(entry->d_name, "..") == 0) {
+        String name = {entry->d_name, (isize)strlen(entry->d_name)};
+        if (bn_strCmp(name, strLit(".")) || bn_strCmp(name, strLit(".."))) {
             continue;
         }
 
