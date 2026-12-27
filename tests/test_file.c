@@ -148,6 +148,13 @@ static void testCopyFile(void) {
     );
 }
 
+static void testCopyFileDiskFull(void) {
+#if defined(BN_PLATFORM_LINUX)
+    String src = strLit("bn_test_dir/bn_copy_src.txt");
+    bn_check(bn_copyFile(strLit("/dev/full"), src) == false);
+#endif
+}
+
 static void testSymlink(void) {
 #if !defined(BN_PLATFORM_WINDOWS)
     String dir = strLit("bn_test_dir");
@@ -254,6 +261,7 @@ void bn_testFile(void) {
     testFileIo();
     testRemove();
     testCopyFile();
+    testCopyFileDiskFull();
     testSymlink();
     testCopyDir();
     testRemoveAll();

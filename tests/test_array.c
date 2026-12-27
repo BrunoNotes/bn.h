@@ -175,8 +175,50 @@ static void testArrayTypes(void) {
     bn_destroyAllocator(&alloc);
 }
 
+static void testArrayStaticOverflow(void) {
+    BN_Allocator alloc = bn_initAllocator((BN_AllocatorInitParams){
+        .type = BN_AllocatorType_ArenaStatic,
+        .reserve_size = kib(4),
+        .commit_size = kib(4),
+    });
+    BN_Arena* arena = (BN_Arena*)alloc.data;
+
+    bn_array(i32) items = NULL;
+    bn_arrayInit(items, &alloc);
+    usize capacity = bn_arrayCapacity(items);
+
+    usize filler_size = arena->reserve_size - bn_arenaPos(arena);
+    u8* filler = bn_allocPushArray(&alloc, u8, filler_size);
+    bn_check(filler != NULL);
+
+    for (usize i = 0; i < capacity + 1; i++) {
+        bn_arrayAppend(items, (i32)i + 1);
+    }
+    bn_check(bn_arrayLength(items) == capacity);
+
+    i32 more[] = {7, 8, 9};
+    bn_arrayAppendMany(items, more, 3);
+    bn_check(bn_arrayLength(items) == capacity);
+
+    bn_arrayResize(items, capacity + 1);
+    bn_check(bn_arrayLength(items) == capacity);
+    bn_check(bn_arrayCapacity(items) == capacity);
+    bn_check(items[capacity - 1] == (i32)capacity);
+
+    b8 untouched = true;
+    for (usize i = 0; i < filler_size; i++) {
+        if (filler[i] != 0) {
+            untouched = false;
+        }
+    }
+    bn_check(untouched);
+
+    bn_destroyAllocator(&alloc);
+}
+
 void bn_testArray(void) {
     testArrayHeap();
     testArrayArena();
     testArrayTypes();
+    testArrayStaticOverflow();
 }

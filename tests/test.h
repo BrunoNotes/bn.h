@@ -8,6 +8,8 @@ extern i32 bn_testFailures;
 
 void bn_testFail(const char* expr, const char* file, int line);
 
+BN_LogLevel* bn_testLogLevelInMain(void);
+
 #define bn_check(cond)                                                         \
     do {                                                                       \
         bn_testChecks++;                                                       \

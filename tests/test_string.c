@@ -123,6 +123,29 @@ static void testStringBuilder(void) {
     bn_destroyAllocator(&alloc);
 }
 
+static void testStringBuilderStaticOverflow(void) {
+    BN_Allocator alloc = bn_initAllocator((BN_AllocatorInitParams){
+        .type = BN_AllocatorType_ArenaStatic,
+        .reserve_size = kib(4),
+        .commit_size = kib(4),
+    });
+    BN_Arena* arena = (BN_Arena*)alloc.data;
+
+    BN_stringBuilder sb = NULL;
+    bn_stringBuilderAppendf(&sb, &alloc, "hello");
+
+    usize filler_size = arena->reserve_size -
+                        bn_alignPow2(bn_arenaPos(arena), BN_ALLOCATOR_ALIGN);
+    bn_check(bn_allocPushArray(&alloc, u8, filler_size) != NULL);
+
+    bn_stringBuilderAppendf(&sb, &alloc, "%s", " this does not fit");
+    String line = bn_stringBuilderToString(&sb);
+    bn_check(bn_strCmp(line, strLit("hello")));
+    bn_check(line.ptr[line.length] == '\0');
+
+    bn_destroyAllocator(&alloc);
+}
+
 static void testStrSplit(void) {
     BN_Allocator alloc = bn_initAllocator((BN_AllocatorInitParams){
         .type = BN_AllocatorType_ArenaGrowing,
@@ -158,4 +181,5 @@ void bn_testString(void) {
     testStrAlloc();
     testStrSplit();
     testStringBuilder();
+    testStringBuilderStaticOverflow();
 }

@@ -11,6 +11,10 @@ void bn_testFail(const char* expr, const char* file, int line) {
     bn_logErrorf("%s:%d: check failed: %s", file, line, expr);
 }
 
+BN_LogLevel* bn_testLogLevelInMain(void) {
+    return &bn_default_log_level;
+}
+
 static void runSuite(const char* name, void (*suite)(void)) {
     i32 before = bn_testFailures;
     suite();

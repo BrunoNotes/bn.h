@@ -83,10 +83,31 @@ static void testDefer(void) {
     bn_check(loop_count == 21);
 }
 
+static i32 captured_logs = 0;
+
+static void captureLog(BN_LogOpts opts, const char* fmt, va_list args) {
+    (void)fmt;
+    (void)args;
+    if (opts.level == BN_LogLevel_Warning) {
+        captured_logs++;
+    }
+}
+
+static void testLogSettingsAreShared(void) {
+    BN_LogHandler* previous_handler = bn_logHandler;
+    bn_logHandler = captureLog;
+    bn_logWarn("captured");
+    bn_logHandler = previous_handler;
+    bn_check(captured_logs == 1);
+
+    bn_check(bn_testLogLevelInMain() == &bn_default_log_level);
+}
+
 void bn_testUtil(void) {
     testCharHelpers();
     testMathMacros();
     testPow2Macros();
     testByteMacros();
     testDefer();
+    testLogSettingsAreShared();
 }

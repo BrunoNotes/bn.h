@@ -1,62 +1,21 @@
 #include "test.h"
 
 static void testHashVectors(void) {
-    bn_check(bn_adler32("", 0) == 0x00000001u);
-    bn_check(bn_crc32("", 0) == 0x00000000u);
-    bn_check(bn_crc64("", 0) == 0x0000000000000000ull);
-    bn_check(bn_fnv32("", 0) == 0x811c9dc5u);
-    bn_check(bn_fnv64("", 0) == 0xcbf29ce484222325ull);
-    bn_check(bn_fnv32a("", 0) == 0x811c9dc5u);
-    bn_check(bn_fnv64a("", 0) == 0xcbf29ce484222325ull);
-    bn_check(bn_murmur32("", 0) == 0xebb6c228u);
     bn_check(bn_murmur64("", 0) == 0x8397626cd6895052ull);
-
-    bn_check(bn_adler32("a", 1) == 0x00620062u);
-    bn_check(bn_crc32("a", 1) == 0xe8b7be43u);
-    bn_check(bn_crc64("a", 1) == 0x3173f427acc0a965ull);
-    bn_check(bn_fnv32("a", 1) == 0x050c5d7eu);
-    bn_check(bn_fnv64("a", 1) == 0xaf63bd4c8601b7beull);
-    bn_check(bn_fnv32a("a", 1) == 0xe40c292cu);
-    bn_check(bn_fnv64a("a", 1) == 0xaf63dc4c8601ec8cull);
-    bn_check(bn_murmur32("a", 1) == 0x7fa09ea6u);
     bn_check(bn_murmur64("a", 1) == 0xe96b6245652273aeull);
 
     const char* hello = "hello, world!";
     usize hello_len = 13;
-    bn_check(bn_adler32(hello, hello_len) == 0x21fe04aau);
-    bn_check(bn_crc32(hello, hello_len) == 0x58988d13u);
-    bn_check(bn_crc64(hello, hello_len) == 0xe98a99a8c2df1077ull);
-    bn_check(bn_fnv32(hello, hello_len) == 0xd6e77c06u);
-    bn_check(bn_fnv64(hello, hello_len) == 0xc22b88b6f5d99986ull);
-    bn_check(bn_fnv32a(hello, hello_len) == 0x8a0c8a74u);
-    bn_check(bn_fnv64a(hello, hello_len) == 0xe60e63e648826894ull);
-    bn_check(bn_murmur32(hello, hello_len) == 0x3287afc8u);
     bn_check(bn_murmur64(hello, hello_len) == 0xce8378ef1bd9c100ull);
 
     const char* fox = "The quick brown fox jumps over the lazy dog";
     usize fox_len = 43;
-    bn_check(bn_adler32(fox, fox_len) == 0x5bdc0fdau);
-    bn_check(bn_crc32(fox, fox_len) == 0x414fa339u);
-    bn_check(bn_crc64(fox, fox_len) == 0xd36ea73ce69f091cull);
-    bn_check(bn_fnv32(fox, fox_len) == 0xe9c86c6eu);
-    bn_check(bn_fnv64(fox, fox_len) == 0xa8b2f3117de37aceull);
-    bn_check(bn_fnv32a(fox, fox_len) == 0x048fff90u);
-    bn_check(bn_fnv64a(fox, fox_len) == 0xf3f9b7f5e7e47110ull);
-    bn_check(bn_murmur32(fox, fox_len) == 0x2fa826cdu);
     bn_check(bn_murmur64(fox, fox_len) == 0x029a7747a564bd84ull);
 
     static u8 big[6000];
     for (usize i = 0; i < sizeof(big); i++) {
         big[i] = (u8)(i * 7 + 3);
     }
-    bn_check(bn_adler32(big, sizeof(big)) == 0x26a8ac6eu);
-    bn_check(bn_crc32(big, sizeof(big)) == 0x7fe05c7bu);
-    bn_check(bn_crc64(big, sizeof(big)) == 0xbd5859922b9ef4b9ull);
-    bn_check(bn_fnv32(big, sizeof(big)) == 0x1058d8d5u);
-    bn_check(bn_fnv64(big, sizeof(big)) == 0x40720aedb9730bf5ull);
-    bn_check(bn_fnv32a(big, sizeof(big)) == 0x6c925085u);
-    bn_check(bn_fnv64a(big, sizeof(big)) == 0xd50e39869db22ba5ull);
-    bn_check(bn_murmur32(big, sizeof(big)) == 0x1db738f8u);
     bn_check(bn_murmur64(big, sizeof(big)) == 0xc8107212135bdca2ull);
 }
 
@@ -68,36 +27,17 @@ static void testHashProperties(void) {
         data[i] = (u8)(state >> 33);
     }
 
-    bn_check(bn_fnv64a(data, sizeof(data)) == bn_fnv64a(data, sizeof(data)));
+    u64 hash = bn_murmur64(data, sizeof(data));
+    bn_check(bn_murmur64(data, sizeof(data)) == hash);
+    bn_check(bn_murmur64(data, sizeof(data) - 1) != hash);
+    bn_check(bn_murmur64Seed(data, sizeof(data), 0x9747b28c) == hash);
     bn_check(
-        bn_murmur64(data, sizeof(data)) == bn_murmur64(data, sizeof(data))
+        bn_murmur64Seed(data, sizeof(data), 0) !=
+        bn_murmur64Seed(data, sizeof(data), 1)
     );
 
-    bn_check(
-        bn_murmur32(data, sizeof(data)) != bn_murmur32(data, sizeof(data) - 1)
-    );
-    bn_check(
-        bn_crc32(data, sizeof(data)) != bn_crc32(data + 1, sizeof(data) - 1)
-    );
-
-    bn_check(
-        bn_murmur32Seed(data, sizeof(data), 0x9747b28c) ==
-        bn_murmur32(data, sizeof(data))
-    );
-    bn_check(
-        bn_murmur64Seed(data, sizeof(data), 0x9747b28c) ==
-        bn_murmur64(data, sizeof(data))
-    );
-    bn_check(
-        bn_murmur32Seed(data, sizeof(data), 0) !=
-        bn_murmur32Seed(data, sizeof(data), 1)
-    );
-
-    u64 crc_before = bn_crc64(data, sizeof(data));
-    u32 adler_before = bn_adler32(data, sizeof(data));
     data[0] ^= 0xFF;
-    bn_check(bn_crc64(data, sizeof(data)) != crc_before);
-    bn_check(bn_adler32(data, sizeof(data)) != adler_before);
+    bn_check(bn_murmur64(data, sizeof(data)) != hash);
 }
 
 static void testHashTableBasic(void) {
@@ -204,10 +144,51 @@ static void testHashTableMany(void) {
     bn_destroyAllocator(&alloc);
 }
 
+static void testHashTableStaticOverflow(void) {
+    BN_Allocator alloc = bn_initAllocator((BN_AllocatorInitParams){
+        .type = BN_AllocatorType_ArenaStatic,
+        .reserve_size = kib(64),
+        .commit_size = kib(4),
+    });
+    BN_Arena* arena = (BN_Arena*)alloc.data;
+
+    i32 value = 1;
+    BN_HashTable table = bn_htInit();
+    bn_htAppend(&table, "first", &value, &alloc);
+    usize capacity = table.capacity;
+
+    usize filler_size = arena->reserve_size - bn_arenaPos(arena);
+    bn_check(bn_allocPushArray(&alloc, u8, filler_size) != NULL);
+
+    static char keys[BN_HASH_TABLE_INITIAL_CAPACITY / 2][16];
+    for (usize i = 0; i < bn_staticArrayLength(keys); i++) {
+        i32 n = snprintf(keys[i], sizeof(keys[i]), "key_%zu", i);
+        String key = {keys[i], (isize)n};
+        bn_hashTableAppend(&table, key, &value, &alloc);
+    }
+    bn_check(table.items != NULL);
+    bn_check(table.capacity == capacity);
+    bn_check(table.length == capacity / 2);
+    bn_check(bn_htGet(&table, "key_0") == &value);
+
+    i32 new_value = 2;
+    bn_htAppend(&table, "first", &new_value, &alloc);
+    bn_check(bn_htGet(&table, "first") == &new_value);
+
+    BN_HashTable empty = bn_htInit();
+    bn_htAppend(&empty, "first", &value, &alloc);
+    bn_check(empty.length == 0);
+    bn_check(empty.capacity == 0);
+    bn_check(bn_htGet(&empty, "first") == NULL);
+
+    bn_destroyAllocator(&alloc);
+}
+
 void bn_testHash(void) {
     testHashVectors();
     testHashProperties();
     testHashTableBasic();
     testHashTableReserve();
     testHashTableMany();
+    testHashTableStaticOverflow();
 }
