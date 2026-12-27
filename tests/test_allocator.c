@@ -1,10 +1,10 @@
 #include "test.h"
 
 static void testArenaBasic(void) {
-    BN_Arena* arena = bn_initArena(kib(64), kib(4), BN_ArentaType_Static);
+    BN_Arena* arena = bn_initArena(kib(64), kib(4), BN_ArenaType_Static);
     bn_check(arena != NULL);
     bn_check(bn_arenaPos(arena) == BN_ARENA_BASE_POS);
-    bn_check(arena->type == BN_ArentaType_Static);
+    bn_check(arena->type == BN_ArenaType_Static);
 
     i32* a = (i32*)bn_arenaPush(&arena, sizeof(i32), 0, false);
     usize after_a = bn_arenaPos(arena);
@@ -41,7 +41,7 @@ static void testArenaBasic(void) {
 }
 
 static void testArenaReuseIsZeroed(void) {
-    BN_Arena* arena = bn_initArena(kib(64), kib(4), BN_ArentaType_Static);
+    BN_Arena* arena = bn_initArena(kib(64), kib(4), BN_ArenaType_Static);
 
     u8* first = (u8*)bn_arenaPush(&arena, 256, 0, true);
     bn_check(first != NULL);
@@ -64,7 +64,7 @@ static void testArenaReuseIsZeroed(void) {
 }
 
 static void testArenaStaticOverflow(void) {
-    BN_Arena* arena = bn_initArena(kib(16), kib(4), BN_ArentaType_Static);
+    BN_Arena* arena = bn_initArena(kib(16), kib(4), BN_ArenaType_Static);
 
     void* ok = bn_arenaPush(&arena, kib(8), 0, false);
     bn_check(ok != NULL);
@@ -103,6 +103,22 @@ static void testArenaGrowth(void) {
     void* aligned = bn_arenaPush(&arena, 33, 64, false);
     bn_check(aligned != NULL);
     bn_check(((usize)aligned & 63) == 0);
+
+    bn_destroyArena(arena);
+}
+
+static void testArenaChainedBlockFitsAlignment(void) {
+    BN_Arena* arena = bn_initArena(kib(4), kib(4), BN_ArenaType_Growing);
+
+    usize alignment = 256;
+    usize size = arena->reserve_size - BN_ARENA_BASE_POS;
+    u8* data = (u8*)bn_arenaPush(&arena, size, alignment, true);
+    BN_Arena* block = arena->current;
+
+    bn_check(data != NULL);
+    bn_check(block != arena);
+    bn_check((usize)data % alignment == 0);
+    bn_check(data + size <= (u8*)block + block->reserve_size);
 
     bn_destroyArena(arena);
 }
@@ -274,6 +290,7 @@ void bn_testAllocator(void) {
     testArenaReuseIsZeroed();
     testArenaStaticOverflow();
     testArenaGrowth();
+    testArenaChainedBlockFitsAlignment();
     testArenaPopToFreesChain();
     testTempArena();
     testAllocatorArena();

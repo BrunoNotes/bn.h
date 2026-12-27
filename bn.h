@@ -447,7 +447,7 @@ b8 bn_platformMemDecommit(void* ptr, usize size);
 b8 bn_platformMemRelease(void* ptr, usize size);
 
 typedef enum {
-    BN_ArentaType_Static,
+    BN_ArenaType_Static,
     BN_ArenaType_Growing,
 } BN_ArenaType;
 
@@ -460,7 +460,6 @@ struct BN_Arena {
     usize base_pos;
     usize pos;
     usize commit_pos;
-    usize max_used_pos;
     BN_ArenaType type;
 };
 
@@ -1326,7 +1325,6 @@ bn_initArena(usize reserve_size, usize commit_size, BN_ArenaType type) {
     block->base_pos = 0;
     block->pos = BN_ARENA_BASE_POS;
     block->commit_pos = commit_size;
-    block->max_used_pos = BN_ARENA_BASE_POS;
     block->type = type;
 
     return block;
@@ -1369,7 +1367,7 @@ void* bn_arenaPush(BN_Arena** arena, usize size, usize alignment, b8 non_zero) {
             return NULL;
         }
 
-        usize need = bn_alignPow2(BN_ARENA_BASE_POS + size, alignment);
+        usize need = bn_alignPow2(BN_ARENA_BASE_POS, alignment) + size;
         usize block_reserve = bn_max(head->reserve_size, need);
 
         BN_Arena* next =
@@ -1386,6 +1384,9 @@ void* bn_arenaPush(BN_Arena** arena, usize size, usize alignment, b8 non_zero) {
         pos_aligned = bn_alignPow2(block->pos, alignment);
         new_pos = pos_aligned + size;
     }
+
+    // Memory past the old commit_pos comes zeroed from the OS
+    usize dirty_end = bn_min(new_pos, block->commit_pos);
 
     if (new_pos > block->commit_pos) {
         usize new_commit_pos = new_pos;
@@ -1407,20 +1408,10 @@ void* bn_arenaPush(BN_Arena** arena, usize size, usize alignment, b8 non_zero) {
 
     block->pos = new_pos;
 
-    usize prev_max_used_pos = block->max_used_pos;
-    if (new_pos > prev_max_used_pos) {
-        block->max_used_pos = new_pos;
-    }
-
     u8* out = (u8*)block + pos_aligned;
 
-    b8 new_allocation = false;
-#if defined(BN_ALLOCATOR_BACKEND_VIRTUAL_MEMORY)
-    new_allocation = pos_aligned >= prev_max_used_pos;
-#endif
-
-    if (!non_zero && !new_allocation) {
-        memset(out, 0, size);
+    if (!non_zero && pos_aligned < dirty_end) {
+        memset(out, 0, dirty_end - pos_aligned);
     }
 
     return out;
@@ -1445,7 +1436,7 @@ b8 bn_arenaTryExtend(
         return false;
     }
 
-    usize prev_max_used_pos = block->max_used_pos;
+    usize dirty_end = bn_min(new_pos, block->commit_pos);
 
     if (new_pos > block->commit_pos) {
         usize new_commit_pos = new_pos;
@@ -1464,18 +1455,11 @@ b8 bn_arenaTryExtend(
         block->commit_pos = new_commit_pos;
     }
 
-    b8 reused = true;
-#if defined(BN_ALLOCATOR_BACKEND_VIRTUAL_MEMORY)
-    reused = block_end < (u8*)block + prev_max_used_pos;
-#endif
-    if (reused) {
-        memset(block_end, 0, new_size - old_size);
+    if (block->pos < dirty_end) {
+        memset(block_end, 0, dirty_end - block->pos);
     }
 
     block->pos = new_pos;
-    if (new_pos > prev_max_used_pos) {
-        block->max_used_pos = new_pos;
-    }
 
     return true;
 }
@@ -1587,7 +1571,7 @@ BN_Allocator bn_initAllocator(BN_AllocatorInitParams params) {
     switch (params.type) {
     case BN_AllocatorType_ArenaStatic:
         alloc.data = bn_initArena(
-            params.reserve_size, params.commit_size, BN_ArentaType_Static
+            params.reserve_size, params.commit_size, BN_ArenaType_Static
         );
         break;
     case BN_AllocatorType_ArenaGrowing:
