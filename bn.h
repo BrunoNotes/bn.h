@@ -1923,11 +1923,19 @@ b8 bn_fileClose(FILE* file) {
 
 b8 bn_remove(String path, b8 recursive) {
     if (!recursive) {
+#if defined(BN_PLATFORM_WINDOWS)
+        if (DeleteFileA(path.ptr) || RemoveDirectoryA(path.ptr)) {
+            return true;
+        }
+        bn_printLastWindowsError("remove");
+        return false;
+#else
         if (remove(path.ptr) != 0) {
             bn_logErrorf("Error removing %s", path.ptr);
             return false;
         }
         return true;
+#endif
     }
 
 #if defined(BN_PLATFORM_WINDOWS)
