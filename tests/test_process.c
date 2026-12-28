@@ -27,7 +27,9 @@ static void testProcessStartWait(BN_Allocator* alloc) {
     BN_ProcessDesc desc = {0};
     desc.command = cmds;
     desc.command_length = 3;
-    desc.std_out = fopen("bn_test_dir/bn_proc_out.txt", "w");
+    desc.std_out = bn_fileOpen(
+        strLit("bn_test_dir/bn_proc_out.txt"), BN_FileMode_Write
+    );
     bn_check(desc.std_out != NULL);
 
     BN_Process process = {0};
@@ -65,7 +67,9 @@ static void testProcessExitCode(BN_Allocator* alloc) {
     BN_ProcessDesc desc = {0};
     desc.command = cmds;
     desc.command_length = 3;
-    desc.std_out = fopen("bn_test_dir/bn_proc_null.txt", "w");
+    desc.std_out = bn_fileOpen(
+        strLit("bn_test_dir/bn_proc_null.txt"), BN_FileMode_Write
+    );
     desc.std_err = desc.std_out;
 
     BN_Process process = {0};
@@ -88,7 +92,9 @@ static void testProcessMissing(BN_Allocator* alloc) {
     BN_ProcessDesc desc = {0};
     desc.command = cmds;
     desc.command_length = bn_staticArrayLength(cmds);
-    desc.std_out = fopen("bn_test_dir/bn_proc_null.txt", "w");
+    desc.std_out = bn_fileOpen(
+        strLit("bn_test_dir/bn_proc_null.txt"), BN_FileMode_Write
+    );
     desc.std_err = desc.std_out;
 
     BN_Process process = {0};
@@ -118,7 +124,9 @@ static void testProcessWorkingDir(BN_Allocator* alloc) {
     desc.command = cmds;
     desc.command_length = 3;
     desc.working_dir = strLit("bn_test_dir");
-    desc.std_out = fopen("bn_test_dir/bn_proc_dir.txt", "w");
+    desc.std_out = bn_fileOpen(
+        strLit("bn_test_dir/bn_proc_dir.txt"), BN_FileMode_Write
+    );
 
     BN_Process process = {0};
     b8 started = bn_processStart(&desc, &process, alloc);

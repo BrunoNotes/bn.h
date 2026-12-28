@@ -1915,7 +1915,13 @@ FILE* bn_fileOpen(String path, BN_FileMode mode) {
 
 b8 bn_fileClose(FILE* file) {
     if (fclose(file) != 0) {
+#if defined(BN_PLATFORM_WINDOWS)
+        char msg[128];
+        strerror_s(msg, sizeof(msg), errno);
+        bn_logErrorf("Error closing file: %s", msg);
+#else
         bn_logErrorf("Error closing file: %s", strerror(errno));
+#endif
         return false;
     }
     return true;
