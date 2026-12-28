@@ -5,7 +5,7 @@ static void testVec2(void) {
     Vec2f32 v = {{3.0f, 4.0f}};
 
     bn_check(u.x == 1.0f && u.y == 2.0f);
-    bn_check(u.elements[0] == 1.0f && u.elements[1] == 2.0f);
+    bn_check(u.e[0] == 1.0f && u.e[1] == 2.0f);
 
     Vec2f32 sum = vec2f32Add(u, v);
     bn_check(bn_nearf(sum.x, 4.0f) && bn_nearf(sum.y, 6.0f));
@@ -54,9 +54,9 @@ static void testVec3(void) {
     x.g = 5.0f;
     bn_check(x.y == 5.0f);
     x.b = 7.0f;
-    bn_check(x.elements[2] == 7.0f);
-    x.elements[1] = 0.0f;
-    x.elements[2] = 0.0f;
+    bn_check(x.e[2] == 7.0f);
+    x.e[1] = 0.0f;
+    x.e[2] = 0.0f;
 
     Vec3f32 c = vec3f32Cross(x, y);
     bn_check(bn_nearf(c.x, 0.0f) && bn_nearf(c.y, 0.0f) && bn_nearf(c.z, 1.0f));
@@ -171,12 +171,12 @@ static void testVec4(void) {
     bn_check(bn_nearf(vec4f32Dot(u, v), 70.0f));
 
     Vec4f32 neg = vec4f32Negative(u);
-    bn_check(bn_nearf(neg.elements[3], -4.0f));
+    bn_check(bn_nearf(neg.e[3], -4.0f));
 
     Vec4f64 a = {{1.0, 1.0, 1.0, 1.0}};
     Vec4f64 b = {{2.0, 3.0, 4.0, 5.0}};
     Vec4f64 s = vec4f64Add(a, b);
-    bn_check(bn_neard(s.elements[2], 5.0));
+    bn_check(bn_neard(s.e[2], 5.0));
     bn_check(bn_neard(vec4f64Dot(a, b), 14.0));
     bn_check(bn_neard(vec4f64Length(a), 2.0));
 }

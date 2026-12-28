@@ -3,53 +3,101 @@
 #include "bn.h"
 #include <math.h>
 
+#if defined(__cplusplus)
+extern "C" {
+#endif
+
 #define bn_vec2Prototype(T)                                                    \
     typedef union U_Vec2##T {                                                  \
-        T elements[2];                                                         \
+        T e[2];                                                                \
         struct {                                                               \
-            union {                                                            \
-                T x;                                                           \
-            };                                                                 \
-            union {                                                            \
-                T y;                                                           \
-            };                                                                 \
+            T x, y;                                                            \
         };                                                                     \
     } Vec2##T;
 
+bn_vec2Prototype(f32);
+bn_vec2Prototype(f64);
+bn_vec2Prototype(i32);
+bn_vec2Prototype(i64);
+
 #define bn_vec3Prototype(T)                                                    \
     typedef union U_Vec3##T {                                                  \
-        T elements[3];                                                         \
+        T e[3];                                                                \
         struct {                                                               \
-            union {                                                            \
-                T x, r;                                                        \
-            };                                                                 \
-            union {                                                            \
-                T y, g;                                                        \
-            };                                                                 \
-            union {                                                            \
-                T z, b;                                                        \
-            };                                                                 \
+            T x, y, z;                                                         \
+        };                                                                     \
+        struct {                                                               \
+            T r, g, b;                                                         \
         };                                                                     \
     } Vec3##T;
 
+bn_vec3Prototype(f32);
+bn_vec3Prototype(f64);
+bn_vec3Prototype(i32);
+bn_vec3Prototype(i64);
+
 #define bn_vec4Prototype(T)                                                    \
     typedef union U_Vec4##T {                                                  \
-        T elements[4];                                                         \
+        T e[4];                                                                \
         struct {                                                               \
-            union {                                                            \
-                T x, r;                                                        \
-            };                                                                 \
-            union {                                                            \
-                T y, g;                                                        \
-            };                                                                 \
-            union {                                                            \
-                T z, b;                                                        \
-            };                                                                 \
-            union {                                                            \
-                T w, a;                                                        \
-            };                                                                 \
+            T x, y, z, w;                                                      \
+        };                                                                     \
+        struct {                                                               \
+            T r, g, b, a;                                                      \
         };                                                                     \
     } Vec4##T;
+
+bn_vec4Prototype(f32);
+bn_vec4Prototype(f64);
+bn_vec4Prototype(i32);
+bn_vec4Prototype(i64);
+
+#define bn_mat2Prototype(T)                                                    \
+    typedef union U_Mat2##T {                                                  \
+        T e[4];                                                                \
+        Vec2##T col[2];                                                        \
+        struct {                                                               \
+            Vec2##T x, y;                                                      \
+        };                                                                     \
+    } Mat2##T;
+
+bn_mat2Prototype(f32);
+bn_mat2Prototype(f64);
+
+#define bn_mat3Prototype(T)                                                    \
+    typedef union U_Mat3##T {                                                  \
+        T e[9];                                                                \
+        Vec3##T col[3];                                                        \
+        struct {                                                               \
+            Vec3##T x, y, z;                                                   \
+        };                                                                     \
+    } Mat3##T;
+
+bn_mat3Prototype(f32);
+bn_mat3Prototype(f64);
+
+#define bn_mat4Prototype(T)                                                    \
+    typedef union U_Mat4##T {                                                  \
+        T e[16];                                                               \
+        Vec4##T col[4];                                                        \
+        struct {                                                               \
+            Vec4##T x, y, z, w;                                                \
+        };                                                                     \
+    } Mat4##T;
+
+bn_mat4Prototype(f32);
+bn_mat4Prototype(f64);
+
+#define bn_quatPrototype(T)                                                    \
+    typedef union U_Quat##T {                                                  \
+        T e[4];                                                                \
+        struct {                                                               \
+            T x, y, z, w;                                                      \
+        };                                                                     \
+    } Quat##T;
+
+bn_quatPrototype(f32);
+bn_quatPrototype(f64);
 
 #define bn_vec2Math(T)                                                         \
     Vec2##T vec2##T##Add(Vec2##T u, Vec2##T v);                                \
@@ -63,6 +111,9 @@
     Vec2##T vec2##T##UnitVector(Vec2##T v);                                    \
     T vec2##T##Dot(Vec2##T u, Vec2##T v);                                      \
     Vec2##T vec2##T##Negative(Vec2##T v);
+
+bn_vec2Math(f32);
+bn_vec2Math(f64);
 
 #define bn_vec3Math(T)                                                         \
     Vec3##T vec3##T##Add(Vec3##T u, Vec3##T v);                                \
@@ -78,6 +129,9 @@
     Vec3##T vec3##T##Cross(Vec3##T u, Vec3##T v);                              \
     Vec3##T vec3##T##Negative(Vec3##T v);
 
+bn_vec3Math(f32);
+bn_vec3Math(f64);
+
 #define bn_vec4Math(T)                                                         \
     Vec4##T vec4##T##Add(Vec4##T u, Vec4##T v);                                \
     Vec4##T vec4##T##AddScalar(Vec4##T u, T s);                                \
@@ -91,41 +145,14 @@
     T vec4##T##Dot(Vec4##T u, Vec4##T v);                                      \
     Vec4##T vec4##T##Negative(Vec4##T v);
 
-bn_vec2Prototype(f32);
-bn_vec2Prototype(f64);
-bn_vec3Prototype(f32);
-bn_vec3Prototype(f64);
-bn_vec4Prototype(f32);
-bn_vec4Prototype(f64);
-
-bn_vec2Prototype(i32);
-bn_vec2Prototype(i64);
-bn_vec3Prototype(i32);
-bn_vec3Prototype(i64);
-bn_vec4Prototype(i32);
-bn_vec4Prototype(i64);
-
-bn_vec2Math(f32);
-bn_vec2Math(f64);
-bn_vec3Math(f32);
-bn_vec3Math(f64);
 bn_vec4Math(f32);
 bn_vec4Math(f64);
 
-bn_vec2Math(i32);
-bn_vec2Math(i64);
-bn_vec3Math(i32);
-bn_vec3Math(i64);
-bn_vec4Math(i32);
-bn_vec4Math(i64);
-
 // clang-format off
-#if !defined(bn_nearEpsilonf)
-    #define bn_nearEpsilonf 1e-4f
-#endif
-#if !defined(bn_nearEpsilond)
-    #define bn_nearEpsilond 1e-9
-#endif
+#define bn_math_nearEpsilonf 1e-4f
+#define bn_math_nearEpsilond 1e-9
+#define bn_math_TAU 6.28318530717958647692528676655900576f
+#define bn_math_PI 3.14159265358979323846264338327950288f
 // clang-format on
 
 b8 bn_nearf(f32 a, f32 b);
@@ -260,12 +287,16 @@ bn_vec4MathImpl(i64);
 
 b8 bn_nearf(f32 a, f32 b) {
     f32 d = a - b;
-    return d > -bn_nearEpsilonf && d < bn_nearEpsilonf;
+    return d > -bn_math_nearEpsilonf && d < bn_math_nearEpsilonf;
 }
 
 b8 bn_neard(f64 a, f64 b) {
     f64 d = a - b;
-    return d > -bn_nearEpsilond && d < bn_nearEpsilond;
+    return d > -bn_math_nearEpsilond && d < bn_math_nearEpsilond;
 }
 
+#endif
+
+#if defined(__cplusplus)
+}
 #endif

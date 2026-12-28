@@ -9,6 +9,9 @@ References:
 - gb.h (https://github.com/gingerBill/gb)
 - MagicalBat (https://www.youtube.com/@Magicalbat)
 - Raddebugger - (https://github.com/EpicGames/raddebugger)
+- Ryan Fleury - (https://www.dgtlgrove.com)
+- Nic Barker - (https://www.youtube.com/@nicbarkeragain)
+- Casey Muratori/Handmade Hero - (https://www.youtube.com/@MollyRocket)
 
 #define BN_IMPLEMENTATION
 #include "bn.h"
@@ -72,6 +75,12 @@ extern "C" {
     #define debugBreak() __debugbreak()
 #else
     #define debugBreak() __builtin_trap()
+#endif
+
+#if defined(_WIN64) || defined(__x86_64__) || defined(_M_X64) || defined(__64BIT__) || defined(__powerpc64__) || defined(__ppc64__)
+    #if !defined(BN_ARCH_64)
+        #define BN_ARCH_64
+    #endif
 #endif
 // clang-format on
 
@@ -172,6 +181,20 @@ typedef ptrdiff_t isize;
 
 #define f64_Min 2.2250738585072014e-308
 #define f64_Max 1.7976931348623157e+308
+
+#if defined(BN_ARCH_64)
+    #define usize_Min u64_Min
+    #define usize_Max u64_Max
+
+    #define isize_Min i64_Min
+    #define isize_Max i64_Max
+#else
+    #define usize_Min u32_Min
+    #define usize_Max u32_Max
+
+    #define isize_Min i32_Min
+    #define isize_Max i32_Max
+#endif
 
 #define bn_staticArrayLength(a) (sizeof(a) / sizeof(a[0]))
 
@@ -781,12 +804,6 @@ b8 bn_processStart(
 );
 BN_ProcessState bn_processWait(BN_Process* process);
 void bn_runCmd(String cmd, BN_Allocator* alloc);
-
-// clang-format off
-#if UINTPTR_MAX == 0xffffffffffffffffull
-    #define BN_ARCH_64_BIT
-#endif
-// clang-format on
 
 // ----------------------------------------------------------------------------
 // init BN_IMPLEMENTATION
@@ -1588,7 +1605,7 @@ u64 bn_murmur64(void const* data, usize len) {
 u64 bn_murmur64Seed(void const* data, usize len, u64 seed) {
     u8 const* bytes = (u8 const*)data;
 
-#if defined(BN_ARCH_64_BIT)
+#if defined(BN_ARCH_64)
     u64 const m = 0xc6a4a7935bd1e995ull;
     i32 const r = 47;
 
