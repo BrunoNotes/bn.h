@@ -77,7 +77,8 @@ extern "C" {
     #define debugBreak() __builtin_trap()
 #endif
 
-#if defined(_WIN64) || defined(__x86_64__) || defined(_M_X64) || defined(__64BIT__) || defined(__powerpc64__) || defined(__ppc64__)
+#if defined(_WIN64) || defined(__x86_64__) || defined(_M_X64)                  \
+    || defined(__64BIT__) || defined(__powerpc64__) || defined(__ppc64__)
     #if !defined(BN_ARCH_64)
         #define BN_ARCH_64
     #endif
@@ -305,12 +306,8 @@ void bn_log(BN_LogLevel level, const char* fmt, ...);
 #define bn_logErrorf(...) bn_log(BN_LogLevel_Error, __VA_ARGS__)
 #define bn_logPanic(message) bn_log(BN_LogLevel_Panic, message)
 #define bn_logPanicf(...) bn_log(BN_LogLevel_Panic, __VA_ARGS__)
-#if !defined(bn_logDebug)
-    #define bn_logDebug(message) bn_log(BN_LogLevel_Debug, message)
-#endif
-#if !defined(bn_logDebugf)
-    #define bn_logDebugf(...) bn_log(BN_LogLevel_Debug, __VA_ARGS__)
-#endif
+#define bn_logDebug(message) bn_log(BN_LogLevel_Debug, message)
+#define bn_logDebugf(...) bn_log(BN_LogLevel_Debug, __VA_ARGS__)
 // clang-format on
 
 extern BN_LogLevel bn_default_log_level;
@@ -352,10 +349,9 @@ BN_Arena*
 bn_initArena(usize reserve_size, usize commit_size, BN_ArenaType type);
 void bn_destroyArena(BN_Arena* arena);
 
-void* bn_arenaPush(BN_Arena** arena, usize size, usize alignment, b8 non_zero);
-b8 bn_arenaTryExtend(
-    BN_Arena** arena, void* ptr, usize old_size, usize new_size
-);
+void* bn_arenaPush(BN_Arena* arena, usize size, usize alignment, b8 non_zero);
+b8
+bn_arenaTryExtend(BN_Arena* arena, void* ptr, usize old_size, usize new_size);
 usize bn_arenaPos(BN_Arena* arena);
 void bn_arenaPop(BN_Arena* arena, usize size);
 void bn_arenaPopTo(BN_Arena* arena, usize pos);
@@ -792,7 +788,7 @@ typedef struct {
 
 typedef struct {
 #if defined(BN_PLATFORM_WINDOWS)
-    void* handle; // HANDLE
+    void* handle;
 #else
     i32 pid;
 #endif
@@ -1013,7 +1009,7 @@ static void bn_printLastWindowsError(const char* contextMessage) {
 }
 
 usize bn_platformGetPageSize(void) {
-    SYSTEM_INFO sysinfo = {};
+    SYSTEM_INFO sysinfo = {0};
     GetSystemInfo(&sysinfo);
 
     return sysinfo.dwPageSize;
@@ -1089,7 +1085,6 @@ b8 bn_platformMemRelease(void* ptr, usize size) {
 
 BN_Arena*
 bn_initArena(usize reserve_size, usize commit_size, BN_ArenaType type) {
-    assert(reserve_size > 0);
     assert(commit_size > 0);
 
     if (reserve_size < BN_ARENA_BASE_POS) {
@@ -1153,36 +1148,36 @@ void bn_destroyArena(BN_Arena* arena) {
     }
 }
 
-void* bn_arenaPush(BN_Arena** arena, usize size, usize alignment, b8 non_zero) {
+void* bn_arenaPush(BN_Arena* arena, usize size, usize alignment, b8 non_zero) {
     if (alignment == 0) {
         alignment = BN_ALLOCATOR_ALIGN;
     }
     assert(bn_isPow2(alignment));
 
-    BN_Arena* head = *arena;
-    BN_Arena* block = head->current;
+    BN_Arena* block = arena->current;
 
     usize pos_aligned = bn_alignPow2(block->pos, alignment);
     usize new_pos = pos_aligned + size;
 
     // Chain a new block when the current one is full (never moves prior data)
     if (new_pos > block->reserve_size) {
-        if (head->type != BN_ArenaType_Growing) {
+        if (arena->type != BN_ArenaType_Growing) {
             return NULL;
         }
 
         usize need = bn_alignPow2(BN_ARENA_BASE_POS, alignment) + size;
-        usize block_reserve = bn_max(head->reserve_size, need);
+        usize block_reserve = bn_max(arena->reserve_size, need);
 
         BN_Arena* next =
-            bn_initArena(block_reserve, head->commit_size, head->type);
+            bn_initArena(block_reserve, arena->commit_size, arena->type);
+
         if (next == NULL) {
             return NULL;
         }
 
         next->prev = block;
         next->base_pos = block->base_pos + block->reserve_size;
-        head->current = next;
+        arena->current = next;
         block = next;
 
         pos_aligned = bn_alignPow2(block->pos, alignment);
@@ -1221,14 +1216,13 @@ void* bn_arenaPush(BN_Arena** arena, usize size, usize alignment, b8 non_zero) {
     return out;
 }
 
-b8 bn_arenaTryExtend(
-    BN_Arena** arena, void* ptr, usize old_size, usize new_size
-) {
+b8
+bn_arenaTryExtend(BN_Arena* arena, void* ptr, usize old_size, usize new_size) {
     if (ptr == NULL || new_size <= old_size) {
         return false;
     }
 
-    BN_Arena* block = (*arena)->current;
+    BN_Arena* block = arena->current;
     u8* block_end = (u8*)ptr + old_size;
     if (block_end != (u8*)block + block->pos) {
         return false;
@@ -1436,14 +1430,13 @@ void* bn_allocatorPush(BN_AllocatorParams params, BN_Allocator* alloc) {
     case BN_AllocatorType_ArenaStatic:
     case BN_AllocatorType_ArenaGrowing: {
         return bn_arenaPush(
-            (BN_Arena**)&alloc->data, params.size, params.alignment,
+            (BN_Arena*)alloc->data, params.size, params.alignment,
             params.non_zero
         );
     }
     case BN_AllocatorType_TempAllocator: {
         void* mem = bn_arenaPush(
-            (BN_Arena**)&alloc->_temp.arena, params.size, params.alignment,
-            params.non_zero
+            alloc->_temp.arena, params.size, params.alignment, params.non_zero
         );
         alloc->data = alloc->_temp.arena;
         return mem;
@@ -1507,12 +1500,12 @@ void* bn__arraySetCapacity(void* array, usize capacity, usize element_size) {
         case BN_AllocatorType_ArenaStatic:
         case BN_AllocatorType_ArenaGrowing:
             extended = bn_arenaTryExtend(
-                (BN_Arena**)&a->data, old_header, old_block, new_block
+                (BN_Arena*)a->data, old_header, old_block, new_block
             );
             break;
         case BN_AllocatorType_TempAllocator:
             extended = bn_arenaTryExtend(
-                (BN_Arena**)&a->_temp.arena, old_header, old_block, new_block
+                a->_temp.arena, old_header, old_block, new_block
             );
             a->data = a->_temp.arena;
             break;
@@ -2086,12 +2079,12 @@ b8 bn_remove(String path, b8 recursive) {
 }
 
 b8 bn_symlink(String target, String link_path) {
-// clang-format off
+    // clang-format off
 #if defined(BN_PLATFORM_WINDOWS)
     #if !defined(SYMBOLIC_LINK_FLAG_DIRECTORY)
         #define SYMBOLIC_LINK_FLAG_DIRECTORY 0x1
     #endif
-// clang-format on
+    // clang-format on
 
     DWORD attrs = GetFileAttributesA(target.ptr);
     DWORD flags =

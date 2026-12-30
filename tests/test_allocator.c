@@ -6,11 +6,11 @@ static void testArenaBasic(void) {
     bn_check(bn_arenaPos(arena) == BN_ARENA_BASE_POS);
     bn_check(arena->type == BN_ArenaType_Static);
 
-    i32* a = (i32*)bn_arenaPush(&arena, sizeof(i32), 0, false);
+    i32* a = (i32*)bn_arenaPush(arena, sizeof(i32), 0, false);
     usize after_a = bn_arenaPos(arena);
     bn_check(after_a == BN_ARENA_BASE_POS + sizeof(i32));
 
-    i64* b = (i64*)bn_arenaPush(&arena, sizeof(i64), 0, false);
+    i64* b = (i64*)bn_arenaPush(arena, sizeof(i64), 0, false);
     bn_check(a != NULL);
     bn_check(b != NULL);
     bn_check(((usize)b & (BN_ALLOCATOR_ALIGN - 1)) == 0);
@@ -29,7 +29,7 @@ static void testArenaBasic(void) {
     bn_check(*a == 123);
 
     usize saved = bn_arenaPos(arena);
-    void* tmp = bn_arenaPush(&arena, 1024, 0, true);
+    void* tmp = bn_arenaPush(arena, 1024, 0, true);
     bn_check(tmp != NULL);
     bn_arenaPopTo(arena, saved);
     bn_check(bn_arenaPos(arena) == saved);
@@ -43,13 +43,13 @@ static void testArenaBasic(void) {
 static void testArenaReuseIsZeroed(void) {
     BN_Arena* arena = bn_initArena(kib(64), kib(4), BN_ArenaType_Static);
 
-    u8* first = (u8*)bn_arenaPush(&arena, 256, 0, true);
+    u8* first = (u8*)bn_arenaPush(arena, 256, 0, true);
     bn_check(first != NULL);
     memset(first, 0xAB, 256);
 
     usize pos = bn_arenaPos(arena);
     bn_arenaPopTo(arena, pos - 256);
-    u8* second = (u8*)bn_arenaPush(&arena, 256, 0, false);
+    u8* second = (u8*)bn_arenaPush(arena, 256, 0, false);
     bn_check(second == first);
 
     b8 all_zero = true;
@@ -66,10 +66,10 @@ static void testArenaReuseIsZeroed(void) {
 static void testArenaStaticOverflow(void) {
     BN_Arena* arena = bn_initArena(kib(16), kib(4), BN_ArenaType_Static);
 
-    void* ok = bn_arenaPush(&arena, kib(8), 0, false);
+    void* ok = bn_arenaPush(arena, kib(8), 0, false);
     bn_check(ok != NULL);
 
-    void* fail = bn_arenaPush(&arena, mib(1), 0, false);
+    void* fail = bn_arenaPush(arena, mib(1), 0, false);
     bn_check(fail == NULL);
 
     bn_destroyArena(arena);
@@ -80,13 +80,13 @@ static void testArenaGrowth(void) {
     bn_check(arena->current == arena);
 
     usize count = 2048;
-    u32* block = (u32*)bn_arenaPush(&arena, count * sizeof(u32), 0, false);
+    u32* block = (u32*)bn_arenaPush(arena, count * sizeof(u32), 0, false);
     bn_check(block != NULL);
     for (usize i = 0; i < count; i++) {
         block[i] = (u32)(i * 31 + 7);
     }
 
-    void* big = bn_arenaPush(&arena, mib(1), 0, false);
+    void* big = bn_arenaPush(arena, mib(1), 0, false);
     bn_check(big != NULL);
     bn_check(arena->current != arena);
 
@@ -100,7 +100,7 @@ static void testArenaGrowth(void) {
     }
     bn_check(intact);
 
-    void* aligned = bn_arenaPush(&arena, 33, 64, false);
+    void* aligned = bn_arenaPush(arena, 33, 64, false);
     bn_check(aligned != NULL);
     bn_check(((usize)aligned & 63) == 0);
 
@@ -112,7 +112,7 @@ static void testArenaChainedBlockFitsAlignment(void) {
 
     usize alignment = 256;
     usize size = arena->reserve_size - BN_ARENA_BASE_POS;
-    u8* data = (u8*)bn_arenaPush(&arena, size, alignment, true);
+    u8* data = (u8*)bn_arenaPush(arena, size, alignment, true);
     BN_Arena* block = arena->current;
 
     bn_check(data != NULL);
@@ -126,12 +126,12 @@ static void testArenaChainedBlockFitsAlignment(void) {
 static void testArenaPopToFreesChain(void) {
     BN_Arena* arena = bn_initArena(kib(16), kib(4), BN_ArenaType_Growing);
 
-    u8* keep = (u8*)bn_arenaPush(&arena, 100, 0, true);
+    u8* keep = (u8*)bn_arenaPush(arena, 100, 0, true);
     memset(keep, 0x11, 100);
     usize mark = bn_arenaPos(arena);
 
     for (i32 i = 0; i < 40; i++) {
-        u8* chunk = (u8*)bn_arenaPush(&arena, kib(4), 0, true);
+        u8* chunk = (u8*)bn_arenaPush(arena, kib(4), 0, true);
         bn_check(chunk != NULL);
     }
     bn_check(arena->current != arena);
@@ -153,11 +153,11 @@ static void testArenaPopToFreesChain(void) {
 static void testTempArena(void) {
     BN_Arena* arena = bn_initArena(kib(64), kib(4), BN_ArenaType_Growing);
 
-    i32* keep = (i32*)bn_arenaPush(&arena, sizeof(i32), 0, false);
+    i32* keep = (i32*)bn_arenaPush(arena, sizeof(i32), 0, false);
     *keep = 99;
 
     BN_TempArena temp = bn_beginTempArena(arena);
-    u8* scratch = (u8*)bn_arenaPush(&arena, 1000, 0, false);
+    u8* scratch = (u8*)bn_arenaPush(arena, 1000, 0, false);
     bn_check(scratch != NULL);
     memset(scratch, 0x5A, 1000);
     bn_check(bn_arenaPos(arena) > temp.start_pos);
